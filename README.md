@@ -21,6 +21,18 @@ Every host port can be changed: `API_PORT`, `POSTGRES_PORT`, `REDIS_PORT`, `SMTP
 
 `docker-compose.yml` contains local-only default values for `JWT_SECRET` and `PAYMENT_WEBHOOK_SECRET` so that the command above works without any setup. They are not secrets; set both variables yourself anywhere that is not your machine.
 
+## UI
+
+A minimal React UI without styling for every feature of the API. With the backend running on port 3000:
+
+```bash
+cd frontend
+pnpm install
+pnpm dev
+```
+
+Open http://localhost:5173. For a backend on another port: `API_URL=http://localhost:3001 pnpm dev`.
+
 ## Test logins
 
 Created by the seed, password `password123`:
@@ -134,7 +146,9 @@ Reports on the seed data (100,000 orders, seeded in about 7 s), median of 5 runs
 
 ## Not done
 
-- The React frontend, including the frontend test for the payment waiting page. Links in emails open the order as JSON from the API.
+- The frontend test for the payment waiting page. The frontend is not part of `docker compose up`, and its API types are written by hand instead of being generated.
+- Links in emails open the order as JSON from the API, not in the UI.
+- The API does not report how many units of an order item were already refunded, so the refund form cannot cap the quantity itself and relies on the server rejecting the excess.
 - The optional bonuses (k6 load test, waitlist, PDF invoice, price history, realtime stock).
 - An email can be sent twice if the process dies after SMTP accepted it and before the outbox row is marked done.
 - The mock payment service keeps its state in memory and forgets payments on restart.
