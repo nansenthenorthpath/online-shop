@@ -23,7 +23,7 @@ Every host port can be changed: `API_PORT`, `POSTGRES_PORT`, `REDIS_PORT`, `SMTP
 
 ## UI
 
-A minimal React UI without styling for every feature of the API. With the backend running on port 3000:
+A React UI for every feature of the API, styled after Apple's Human Interface Guidelines: Liquid Glass for navigation, standard materials for content, light and dark mode. With the backend running on port 3000:
 
 ```bash
 cd frontend
