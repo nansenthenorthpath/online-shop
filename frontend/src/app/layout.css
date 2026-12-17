@@ -1,0 +1,6 @@
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.column { display: flex; flex-direction: column; gap: 16px; }
+.form { display: grid; gap: 8px; justify-items: start; }
+.form label { display: grid; gap: 4px; }
+th, td { text-align: left; padding: 4px 12px 4px 0; vertical-align: top; }
+pre { white-space: pre-wrap; }
