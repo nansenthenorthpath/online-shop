@@ -45,6 +45,22 @@ const details = {
   },
 } satisfies Prisma.OrderSelect;
 
+const withRefundedUnits = {
+  ...details,
+  items: {
+    select: {
+      ...details.items.select,
+      refundItems: {
+        select: {
+          quantity: true,
+          restock: true,
+          refund: { select: { status: true } },
+        },
+      },
+    },
+  },
+} satisfies Prisma.OrderSelect;
+
 @Injectable()
 export class OrdersService {
   constructor(private readonly prisma: PrismaService) {}
@@ -95,10 +111,22 @@ export class OrdersService {
   async findOne(id: string) {
     const order = await this.prisma.order.findUnique({
       where: { id },
-      select: details,
+      select: withRefundedUnits,
     });
     if (!order) throw new NotFoundException('Order not found');
-    return order;
+
+    return {
+      ...order,
+      items: order.items.map(({ refundItems, ...item }) => ({
+        ...item,
+        refundedQuantity: refundItems
+          .filter((r) => r.refund.status !== 'FAILED')
+          .reduce((sum, r) => sum + r.quantity, 0),
+        restockedQuantity: refundItems
+          .filter((r) => r.restock)
+          .reduce((sum, r) => sum + r.quantity, 0),
+      })),
+    };
   }
 
   async changeStatus(id: string, to: 'SHIPPED' | 'DELIVERED') {

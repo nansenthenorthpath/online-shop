@@ -72,6 +72,8 @@ export type Order = {
     price: number;
     quantity: number;
     discount: number;
+    refundedQuantity?: number;
+    restockedQuantity?: number;
     variant: { sku: string; product: { name: string } };
   }[];
   events: { status: OrderStatus; createdAt: string }[];

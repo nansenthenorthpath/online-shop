@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  HttpCode,
   Param,
   ParseUUIDPipe,
   Post,
@@ -12,7 +13,7 @@ import { JwtAuthGuard } from '../../shared/auth/jwt-auth.guard';
 import { Roles } from '../../shared/auth/roles.decorator';
 import { RolesGuard } from '../../shared/auth/roles.guard';
 import { IdempotencyKey } from '../../shared/http/idempotency-key.decorator';
-import { CreateRefundDto } from './dto/create-refund.dto';
+import { CreateRefundDto, QuoteRefundDto } from './dto/create-refund.dto';
 import { RefundsService } from './refunds.service';
 
 @Controller('manager/orders/:id/refunds')
@@ -21,6 +22,15 @@ import { RefundsService } from './refunds.service';
 @ApiBearerAuth()
 export class RefundsController {
   constructor(private readonly refunds: RefundsService) {}
+
+  @Post('quote')
+  @HttpCode(200)
+  quote(
+    @Param('id', ParseUUIDPipe) orderId: string,
+    @Body() dto: QuoteRefundDto,
+  ) {
+    return this.refunds.quote(orderId, dto.items);
+  }
 
   @Post()
   @ApiHeader({ name: 'Idempotency-Key', required: true })

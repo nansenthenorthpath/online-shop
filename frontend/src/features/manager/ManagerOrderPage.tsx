@@ -43,10 +43,19 @@ function RefundForm({ order, onDone }: { order: Order; onDone: () => void }) {
   const set = (id: string, patch: Partial<{ quantity: number; restock: boolean }>) =>
     edit(() => setItems({ ...items, [id]: { ...(items[id] ?? { quantity: 0, restock: false }), ...patch } }));
 
-  const estimate = order.items.reduce(
-    (sum, line) => sum + Math.floor(((line.price * line.quantity - line.discount) * (items[line.id]?.quantity ?? 0)) / line.quantity),
-    0,
-  );
+  const selected = order.items
+    .map((line) => ({ orderItemId: line.id, quantity: items[line.id]?.quantity ?? 0 }))
+    .filter((item) => item.quantity > 0);
+  const quote = useQuery({
+    queryKey: ['refund-quote', order.id, order.refundedAmount, selected],
+    queryFn: () =>
+      api<{ amount: number }>(`/manager/orders/${order.id}/refunds/quote`, {
+        method: 'POST',
+        body: { items: selected },
+      }),
+    enabled: mode === 'items' && selected.length > 0,
+    retry: false,
+  });
 
   return (
     <form className="form" onSubmit={(e) => { e.preventDefault(); refund.mutate(); }}>
@@ -63,23 +72,30 @@ function RefundForm({ order, onDone }: { order: Order; onDone: () => void }) {
       ) : (
         <>
           <table>
-            <thead><tr><th>Item</th><th>Bought</th><th>Units to refund</th><th>Returned to stock</th></tr></thead>
+            <thead><tr><th>Item</th><th>Bought</th><th>Already refunded</th><th>Units to refund</th><th>Returned to stock</th></tr></thead>
             <tbody>
-              {order.items.map((line) => (
-                <tr key={line.id}>
-                  <td>{line.variant.product.name} ({line.variant.sku})</td>
-                  <td>{line.quantity}</td>
-                  <td><input type="number" min={0} max={line.quantity} value={items[line.id]?.quantity ?? 0} onChange={(e) => set(line.id, { quantity: Number(e.target.value) })} /></td>
-                  <td><input type="checkbox" checked={items[line.id]?.restock ?? false} onChange={(e) => set(line.id, { restock: e.target.checked })} /></td>
-                </tr>
-              ))}
+              {order.items.map((line) => {
+                const left = line.quantity - (line.refundedQuantity ?? 0);
+                const quantity = items[line.id]?.quantity ?? 0;
+                const canRestock = quantity > 0 && quantity <= line.quantity - (line.restockedQuantity ?? 0);
+                return (
+                  <tr key={line.id}>
+                    <td>{line.variant.product.name} ({line.variant.sku})</td>
+                    <td>{line.quantity}</td>
+                    <td>{line.refundedQuantity ?? 0}</td>
+                    <td><input type="number" aria-label={`Units to refund, ${line.variant.sku}`} min={0} max={left} disabled={left === 0} value={quantity} onChange={(e) => set(line.id, { quantity: Math.min(left, Math.max(0, Math.trunc(Number(e.target.value)))), restock: false })} /></td>
+                    <td><input type="checkbox" aria-label={`Returned to stock, ${line.variant.sku}`} disabled={!canRestock} checked={items[line.id]?.restock ?? false} onChange={(e) => set(line.id, { restock: e.target.checked })} /></td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
-          <div>To be refunded: about {money(estimate)}</div>
+          <div>To be refunded: {selected.length === 0 ? money(0) : quote.data ? money(quote.data.amount) : quote.isError ? 'unknown' : 'calculating...'}</div>
+          <ErrorMessage error={quote.error} />
         </>
       )}
       <label>Reason<input required maxLength={500} value={reason} onChange={(e) => edit(() => setReason(e.target.value))} /></label>
-      <button className="prominent" disabled={refund.isPending}>Create refund</button>
+      <button className="prominent" disabled={refund.isPending || (mode === 'items' && (selected.length === 0 || !quote.data))}>Create refund</button>
       <ErrorMessage error={refund.error} />
     </form>
   );

@@ -51,3 +51,13 @@ export class CreateRefundDto {
   @MaxLength(500)
   reason: string;
 }
+
+export class QuoteRefundDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(1000)
+  @ArrayUnique((item: RefundItemDto) => item.orderItemId)
+  @ValidateNested({ each: true })
+  @Type(() => RefundItemDto)
+  items: RefundItemDto[];
+}
