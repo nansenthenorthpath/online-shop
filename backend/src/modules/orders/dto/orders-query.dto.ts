@@ -44,11 +44,11 @@ export class ManagerOrdersQueryDto extends PageQueryDto {
   promocode?: string;
 
   @IsOptional()
-  @IsDateString()
+  @IsDateString({ strict: true, strictSeparator: true })
   from?: string;
 
   @IsOptional()
-  @IsDateString()
+  @IsDateString({ strict: true, strictSeparator: true })
   to?: string;
 
   @IsOptional()

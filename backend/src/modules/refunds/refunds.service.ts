@@ -99,6 +99,25 @@ export class RefundsService {
     });
   }
 
+  async quote(orderId: string, items: RefundItemDto[]) {
+    return this.prisma.$transaction(
+      async (tx) => {
+        const order = await tx.order.findUnique({
+          where: { id: orderId },
+          include: { items: true },
+        });
+        if (!order) throw new NotFoundException('Order not found');
+
+        const lines = await this.price(tx, order, items);
+        return {
+          amount: lines.reduce((sum, line) => sum + line.amount, 0),
+          available: order.total - order.refundedAmount,
+        };
+      },
+      { isolationLevel: 'RepeatableRead' },
+    );
+  }
+
   async execute(tx: Tx, refundId: string) {
     const refund = await tx.refund.findUniqueOrThrow({
       where: { id: refundId },
@@ -132,7 +151,11 @@ export class RefundsService {
     await enqueueMail(tx, 'REFUNDED', refund.order, `:${refundId}`);
   }
 
-  private async price(tx: Tx, order: Order, items: RefundItemDto[]) {
+  private async price(
+    tx: Tx,
+    order: Pick<Order, 'id' | 'items'>,
+    items: RefundItemDto[],
+  ) {
     const previous = await tx.refundItem.groupBy({
       by: ['orderItemId'],
       where: { refund: { orderId: order.id, status: { not: 'FAILED' } } },

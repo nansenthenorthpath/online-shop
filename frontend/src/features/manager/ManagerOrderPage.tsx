@@ -1,85 +1,125 @@
+import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
+import { useForm, useWatch } from 'react-hook-form';
+import { z } from 'zod';
+import { FieldError, money as moneyField, required } from '../../shared/form';
 import { useParams } from 'react-router';
 import { api } from '../../shared/api';
-import { money, parseMoney } from '../../shared/format';
+import { money } from '../../shared/format';
 import { ErrorMessage } from '../../shared/ui';
-import type { Order } from '../../shared/types';
+import type { ManagerOrder, RefundQuote } from '../../shared/types';
 import { OrderDetails } from '../orders/OrderDetails';
 
-function RefundForm({ order, onDone }: { order: Order; onDone: () => void }) {
+const schema = z
+  .object({
+    mode: z.enum(['amount', 'items']),
+    amount: z.string(),
+    reason: required('Reason').max(500),
+    items: z.array(z.object({ orderItemId: z.string(), quantity: z.number().int().min(0), restock: z.boolean() })),
+  })
+  .transform(({ mode, amount, reason, items }, ctx) => {
+    if (mode === 'items') {
+      return { reason, items: items.filter((item) => item.quantity > 0) };
+    }
+    const parsed = moneyField.safeParse(amount);
+    if (!parsed.success || parsed.data < 1) {
+      ctx.addIssue({ code: 'custom', path: ['amount'], message: 'Enter an amount above 0, like 123.45' });
+      return z.NEVER;
+    }
+    return { reason, amount: parsed.data };
+  });
+
+function RefundForm({ order, onDone }: { order: ManagerOrder; onDone: () => void }) {
   const key = useRef<string>(crypto.randomUUID());
-  const [mode, setMode] = useState<'amount' | 'items'>('amount');
-  const [amount, setAmount] = useState('');
-  const [reason, setReason] = useState('');
-  const [items, setItems] = useState<Record<string, { quantity: number; restock: boolean }>>({});
+  const empty = () => ({
+    mode: 'amount' as 'amount' | 'items',
+    amount: '',
+    reason: '',
+    items: order.items.map((line) => ({ orderItemId: line.id, quantity: 0, restock: false })),
+  });
+  const form = useForm<z.input<typeof schema>, unknown, z.output<typeof schema>>({
+    resolver: zodResolver(schema),
+    defaultValues: empty(),
+  });
+  const { errors } = form.formState;
   const refund = useMutation({
-    mutationFn: () =>
-      api(`/manager/orders/${order.id}/refunds`, {
-        method: 'POST',
-        key: key.current,
-        body: mode === 'amount'
-          ? { reason, amount: parseMoney(amount) }
-          : {
-              reason,
-              items: Object.entries(items)
-                .filter(([, item]) => item.quantity > 0)
-                .map(([orderItemId, item]) => ({ orderItemId, ...item })),
-            },
-      }),
+    mutationFn: (body: z.output<typeof schema>) =>
+      api(`/manager/orders/${order.id}/refunds`, { method: 'POST', key: key.current, body }),
     onSuccess: () => {
       key.current = crypto.randomUUID();
-      setAmount('');
-      setReason('');
-      setItems({});
+      form.reset({ ...empty(), mode: form.getValues('mode') });
       onDone();
     },
   });
-  const edit = (fn: () => void) => {
-    key.current = crypto.randomUUID();
-    refund.reset();
-    fn();
-  };
-  const set = (id: string, patch: Partial<{ quantity: number; restock: boolean }>) =>
-    edit(() => setItems({ ...items, [id]: { ...(items[id] ?? { quantity: 0, restock: false }), ...patch } }));
 
-  const estimate = order.items.reduce(
-    (sum, line) => sum + Math.floor(((line.price * line.quantity - line.discount) * (items[line.id]?.quantity ?? 0)) / line.quantity),
-    0,
+  const { reset: resetRefund } = refund;
+  useEffect(
+    () =>
+      form.subscribe({
+        formState: { values: true },
+        callback: () => {
+          key.current = crypto.randomUUID();
+          resetRefund();
+        },
+      }),
+    [form, resetRefund],
   );
 
+  const [mode, items] = useWatch({ control: form.control, name: ['mode', 'items'] });
+  const selected = items
+    .filter((item) => item.quantity > 0)
+    .map(({ orderItemId, quantity }) => ({ orderItemId, quantity }));
+  const quote = useQuery({
+    queryKey: ['refund-quote', order.id, order.refundedAmount, selected],
+    queryFn: () =>
+      api<RefundQuote>(`/manager/orders/${order.id}/refunds/quote`, {
+        method: 'POST',
+        body: { items: selected },
+      }),
+    enabled: mode === 'items' && selected.length > 0,
+    retry: false,
+  });
+
   return (
-    <form className="form" onSubmit={(e) => { e.preventDefault(); refund.mutate(); }}>
+    <form className="form" noValidate onSubmit={form.handleSubmit((body) => refund.mutate(body))}>
       <h2>Refund</h2>
       <div>Available to refund: {money(order.total - order.refundedAmount)}</div>
       <label>Refund by
-        <select value={mode} onChange={(e) => edit(() => setMode(e.target.value as 'amount' | 'items'))}>
+        <select {...form.register('mode')}>
           <option value="amount">Amount</option>
           <option value="items">Items</option>
         </select>
       </label>
       {mode === 'amount' ? (
-        <label>Amount, UAH<input required value={amount} onChange={(e) => edit(() => setAmount(e.target.value))} /></label>
+        <label>Amount, UAH<input {...form.register('amount')} /><FieldError error={errors.amount} /></label>
       ) : (
         <>
           <table>
-            <thead><tr><th>Item</th><th>Bought</th><th>Units to refund</th><th>Returned to stock</th></tr></thead>
+            <thead><tr><th>Item</th><th>Bought</th><th>Already refunded</th><th>Units to refund</th><th>Returned to stock</th></tr></thead>
             <tbody>
-              {order.items.map((line) => (
-                <tr key={line.id}>
-                  <td>{line.variant.product.name} ({line.variant.sku})</td>
-                  <td>{line.quantity}</td>
-                  <td><input type="number" min={0} max={line.quantity} value={items[line.id]?.quantity ?? 0} onChange={(e) => set(line.id, { quantity: Number(e.target.value) })} /></td>
-                  <td><input type="checkbox" checked={items[line.id]?.restock ?? false} onChange={(e) => set(line.id, { restock: e.target.checked })} /></td>
-                </tr>
-              ))}
+              {order.items.map((line, index) => {
+                const left = line.quantity - line.refundedQuantity;
+                const quantity = items[index]?.quantity ?? 0;
+                const canRestock = quantity > 0 && quantity <= line.quantity - line.restockedQuantity;
+                return (
+                  <tr key={line.id}>
+                    <td>{line.variant.product.name} ({line.variant.sku})</td>
+                    <td>{line.quantity}</td>
+                    <td>{line.refundedQuantity}</td>
+                    <td><input type="number" aria-label={`Units to refund, ${line.variant.sku}`} min={0} max={left} disabled={left === 0} value={quantity} onChange={(e) => form.setValue(`items.${index}`, { orderItemId: line.id, quantity: Math.min(left, Math.max(0, Math.trunc(Number(e.target.value)))), restock: false })} /></td>
+                    <td><input type="checkbox" aria-label={`Returned to stock, ${line.variant.sku}`} disabled={!canRestock} checked={items[index]?.restock ?? false} onChange={(e) => form.setValue(`items.${index}.restock`, e.target.checked)} /></td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
-          <div>To be refunded: about {money(estimate)}</div>
+          <div>To be refunded: {selected.length === 0 ? money(0) : quote.data ? money(quote.data.amount) : quote.isError ? 'unknown' : 'calculating...'}</div>
+          <ErrorMessage error={quote.error} />
         </>
       )}
-      <label>Reason<input required maxLength={500} value={reason} onChange={(e) => edit(() => setReason(e.target.value))} /></label>
-      <button className="prominent" disabled={refund.isPending}>Create refund</button>
+      <label>Reason<input maxLength={500} {...form.register('reason')} /><FieldError error={errors.reason} /></label>
+      <button className="prominent" disabled={refund.isPending || (mode === 'items' && (selected.length === 0 || !quote.data))}>Create refund</button>
       <ErrorMessage error={refund.error} />
     </form>
   );
@@ -91,13 +131,13 @@ export function ManagerOrderPage() {
   const queryKey = ['manager-order', id];
   const order = useQuery({
     queryKey,
-    queryFn: () => api<Order>(`/manager/orders/${id}`),
+    queryFn: () => api<ManagerOrder>(`/manager/orders/${id}`),
     refetchInterval: 3000,
   });
   const refresh = () => void client.invalidateQueries({ queryKey });
   const action = useMutation({
     mutationFn: (request: { path: string; body: unknown }) =>
-      api<Order>(`/manager/orders/${id}${request.path}`, { method: 'POST', body: request.body }),
+      api<ManagerOrder>(`/manager/orders/${id}${request.path}`, { method: 'POST', body: request.body }),
     onSettled: refresh,
   });
 

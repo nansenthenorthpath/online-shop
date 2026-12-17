@@ -1,3 +1,6 @@
+import { ApiCreatedResponse, ApiOkResponse } from '@nestjs/swagger';
+import type { Assert, Returns } from '../../shared/http/matches';
+import { PromocodeResponse } from './dto/promocode.response';
 import {
   Body,
   Controller,
@@ -23,16 +26,19 @@ import { PromocodesService } from './promocodes.service';
 export class PromocodesAdminController {
   constructor(private readonly promocodes: PromocodesService) {}
 
+  @ApiOkResponse({ type: [PromocodeResponse] })
   @Get()
   list() {
     return this.promocodes.list();
   }
 
+  @ApiCreatedResponse({ type: PromocodeResponse })
   @Post()
   create(@Body() dto: CreatePromocodeDto) {
     return this.promocodes.create(dto);
   }
 
+  @ApiOkResponse({ type: PromocodeResponse })
   @Patch(':id')
   update(
     @Param('id', ParseUUIDPipe) id: string,
@@ -41,3 +47,7 @@ export class PromocodesAdminController {
     return this.promocodes.update(id, dto);
   }
 }
+
+export type PromocodesContract = Assert<
+  Returns<PromocodesService['list'], PromocodeResponse[]>
+>;

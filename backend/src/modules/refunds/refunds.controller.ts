@@ -1,6 +1,10 @@
+import { ApiOkResponse } from '@nestjs/swagger';
+import type { Assert, Returns } from '../../shared/http/matches';
+import { RefundQuoteResponse } from './dto/refund.response';
 import {
   Body,
   Controller,
+  HttpCode,
   Param,
   ParseUUIDPipe,
   Post,
@@ -12,7 +16,7 @@ import { JwtAuthGuard } from '../../shared/auth/jwt-auth.guard';
 import { Roles } from '../../shared/auth/roles.decorator';
 import { RolesGuard } from '../../shared/auth/roles.guard';
 import { IdempotencyKey } from '../../shared/http/idempotency-key.decorator';
-import { CreateRefundDto } from './dto/create-refund.dto';
+import { CreateRefundDto, QuoteRefundDto } from './dto/create-refund.dto';
 import { RefundsService } from './refunds.service';
 
 @Controller('manager/orders/:id/refunds')
@@ -21,6 +25,16 @@ import { RefundsService } from './refunds.service';
 @ApiBearerAuth()
 export class RefundsController {
   constructor(private readonly refunds: RefundsService) {}
+
+  @ApiOkResponse({ type: RefundQuoteResponse })
+  @Post('quote')
+  @HttpCode(200)
+  quote(
+    @Param('id', ParseUUIDPipe) orderId: string,
+    @Body() dto: QuoteRefundDto,
+  ) {
+    return this.refunds.quote(orderId, dto.items);
+  }
 
   @Post()
   @ApiHeader({ name: 'Idempotency-Key', required: true })
@@ -32,3 +46,7 @@ export class RefundsController {
     return this.refunds.create(orderId, dto, key);
   }
 }
+
+export type RefundsContract = Assert<
+  Returns<RefundsService['quote'], RefundQuoteResponse>
+>;

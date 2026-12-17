@@ -20,7 +20,8 @@
     "test:e2e": "jest --config ./test/jest-e2e.json",
     "db:migrate": "prisma migrate deploy",
     "db:seed": "node prisma/seed.mjs",
-    "db:setup": "prisma migrate deploy && node prisma/seed.mjs"
+    "db:setup": "prisma migrate deploy && node prisma/seed.mjs",
+    "openapi": "nest build && node scripts/openapi.cjs"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.1",

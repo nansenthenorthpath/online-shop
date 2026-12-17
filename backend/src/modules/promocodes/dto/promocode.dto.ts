@@ -32,10 +32,10 @@ export class CreatePromocodeDto {
   @Max(2147483647)
   minOrderAmount: number;
 
-  @IsDateString()
+  @IsDateString({ strict: true, strictSeparator: true })
   startsAt: string;
 
-  @IsDateString()
+  @IsDateString({ strict: true, strictSeparator: true })
   endsAt: string;
 
   @IsInt()

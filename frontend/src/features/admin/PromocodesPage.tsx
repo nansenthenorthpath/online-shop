@@ -1,9 +1,46 @@
+import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useForm, useWatch } from 'react-hook-form';
+import { z } from 'zod';
+import { FieldError, integer, money as moneyField, required } from '../../shared/form';
 import { api } from '../../shared/api';
-import { date, money, moneyInput, parseMoney } from '../../shared/format';
+import { date, money, moneyInput } from '../../shared/format';
 import { ErrorMessage } from '../../shared/ui';
 import type { Category, Promocode } from '../../shared/types';
+
+const schema = z
+  .object({
+    code: required('Code').max(64),
+    type: z.enum(['PERCENT', 'FIXED']),
+    value: z.string(),
+    minOrderAmount: moneyField,
+    startsAt: required('Start'),
+    endsAt: required('End'),
+    totalLimit: integer('Total uses', 0),
+    perCustomerLimit: integer('Uses per buyer', 1),
+    categories: z.array(z.string()),
+  })
+  .transform((values, ctx) => {
+    const parsed = (values.type === 'FIXED' ? moneyField : integer('Value', 1)).safeParse(values.value);
+    if (!parsed.success || parsed.data < 1 || (values.type === 'PERCENT' && parsed.data > 100)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['value'],
+        message: values.type === 'FIXED' ? 'Enter an amount above 0, like 123.45' : 'Enter a whole percent from 1 to 100',
+      });
+      return z.NEVER;
+    }
+    if (new Date(values.endsAt) <= new Date(values.startsAt)) {
+      ctx.addIssue({ code: 'custom', path: ['endsAt'], message: 'End must be after the start' });
+      return z.NEVER;
+    }
+    return {
+      ...values,
+      value: parsed.data,
+      startsAt: new Date(values.startsAt).toISOString(),
+      endsAt: new Date(values.endsAt).toISOString(),
+    };
+  });
 
 function localInput(value: Date) {
   return new Date(value.getTime() - value.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
@@ -24,46 +61,42 @@ function initial(p?: Promocode) {
 }
 
 function PromocodeForm({ promocode, onDone }: { promocode?: Promocode; onDone: () => void }) {
-  const [form, setForm] = useState(() => initial(promocode));
-  const set = (patch: Partial<typeof form>) => setForm({ ...form, ...patch });
+  const form = useForm<z.input<typeof schema>, unknown, z.output<typeof schema>>({
+    resolver: zodResolver(schema),
+    defaultValues: initial(promocode),
+  });
+  const { errors } = form.formState;
+  const [type, selected] = useWatch({ control: form.control, name: ['type', 'categories'] });
   const categories = useQuery({ queryKey: ['categories'], queryFn: () => api<Category[]>('/categories') });
   const save = useMutation({
-    mutationFn: () => api(promocode ? `/admin/promocodes/${promocode.id}` : '/admin/promocodes', {
+    mutationFn: (body: z.output<typeof schema>) => api(promocode ? `/admin/promocodes/${promocode.id}` : '/admin/promocodes', {
       method: promocode ? 'PATCH' : 'POST',
-      body: {
-        ...form,
-        value: form.type === 'FIXED' ? parseMoney(form.value) : Number(form.value),
-        minOrderAmount: parseMoney(form.minOrderAmount),
-        startsAt: new Date(form.startsAt).toISOString(),
-        endsAt: new Date(form.endsAt).toISOString(),
-        totalLimit: Number(form.totalLimit),
-        perCustomerLimit: Number(form.perCustomerLimit),
-      },
+      body,
     }),
-    onSuccess: () => { if (!promocode) setForm(initial()); onDone(); },
+    onSuccess: () => { if (!promocode) form.reset(initial()); onDone(); },
   });
 
   return (
-    <form className="form" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
-      <label>Code<input required value={form.code} onChange={(e) => set({ code: e.target.value })} /></label>
+    <form className="form" noValidate onSubmit={form.handleSubmit((values) => save.mutate(values))}>
+      <label>Code<input {...form.register('code')} /><FieldError error={errors.code} /></label>
       <label>Type
-        <select value={form.type} onChange={(e) => set({ type: e.target.value as Promocode['type'] })}>
+        <select {...form.register('type')}>
           <option value="PERCENT">Percent</option>
           <option value="FIXED">Fixed amount</option>
         </select>
       </label>
-      <label>{form.type === 'FIXED' ? 'Value, UAH' : 'Value, %'}<input required value={form.value} onChange={(e) => set({ value: e.target.value })} /></label>
-      <label>Minimum order amount, UAH<input required value={form.minOrderAmount} onChange={(e) => set({ minOrderAmount: e.target.value })} /></label>
-      <label>Starts<input required type="datetime-local" value={form.startsAt} onChange={(e) => set({ startsAt: e.target.value })} /></label>
-      <label>Ends<input required type="datetime-local" value={form.endsAt} onChange={(e) => set({ endsAt: e.target.value })} /></label>
-      <label>Total uses allowed<input required type="number" min={0} value={form.totalLimit} onChange={(e) => set({ totalLimit: e.target.value })} /></label>
-      <label>Uses per buyer<input required type="number" min={1} value={form.perCustomerLimit} onChange={(e) => set({ perCustomerLimit: e.target.value })} /></label>
+      <label>{type === 'FIXED' ? 'Value, UAH' : 'Value, %'}<input {...form.register('value')} /><FieldError error={errors.value} /></label>
+      <label>Minimum order amount, UAH<input {...form.register('minOrderAmount')} /><FieldError error={errors.minOrderAmount} /></label>
+      <label>Starts<input type="datetime-local" {...form.register('startsAt')} /><FieldError error={errors.startsAt} /></label>
+      <label>Ends<input type="datetime-local" {...form.register('endsAt')} /><FieldError error={errors.endsAt} /></label>
+      <label>Total uses allowed<input type="number" min={0} {...form.register('totalLimit')} /><FieldError error={errors.totalLimit} /></label>
+      <label>Uses per buyer<input type="number" min={1} {...form.register('perCustomerLimit')} /><FieldError error={errors.perCustomerLimit} /></label>
       <label>Categories (none selected = all)
-        <select multiple value={form.categories} onChange={(e) => set({ categories: [...e.target.selectedOptions].map((o) => o.value) })}>
+        <select multiple key={categories.data ? 'loaded' : 'loading'} {...form.register('categories')}>
           {categories.data?.map((c) => <option key={c.id}>{c.name}</option>)}
         </select>
       </label>
-      {form.categories.length > 0 && <div><button type="button" onClick={() => set({ categories: [] })}>Clear categories</button></div>}
+      {selected.length > 0 && <div><button type="button" onClick={() => form.setValue('categories', [])}>Clear categories</button></div>}
       <div className="row"><button className="prominent" disabled={save.isPending}>{promocode ? 'Save promocode' : 'Create promocode'}</button>{save.isSuccess && <span>Saved</span>}</div>
       <ErrorMessage error={save.error} />
     </form>

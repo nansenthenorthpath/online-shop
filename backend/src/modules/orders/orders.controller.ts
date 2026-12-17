@@ -10,7 +10,20 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { Role } from '@prisma/client';
-import { ApiBearerAuth, ApiHeader } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiCreatedResponse,
+  ApiHeader,
+  ApiOkResponse,
+} from '@nestjs/swagger';
+import type { Assert, Returns } from '../../shared/http/matches';
+import {
+  CheckoutResponse,
+  DeliveryOptionResponse,
+  ManagerOrderResponse,
+  OrderPageResponse,
+  OrderResponse,
+} from './dto/orders.response';
 import type { AuthUser } from '../../shared/auth/auth.types';
 import { CurrentUser } from '../../shared/auth/current-user.decorator';
 import {
@@ -21,7 +34,7 @@ import { Roles } from '../../shared/auth/roles.decorator';
 import { RolesGuard } from '../../shared/auth/roles.guard';
 import { IdempotencyKey } from '../../shared/http/idempotency-key.decorator';
 import { CheckoutService } from './checkout.service';
-import { CheckoutDto } from './dto/checkout.dto';
+import { CheckoutDto, DELIVERY_COSTS } from './dto/checkout.dto';
 import {
   ChangeStatusDto,
   ManagerOrdersQueryDto,
@@ -36,6 +49,7 @@ export class CheckoutController {
   constructor(private readonly checkout: CheckoutService) {}
 
   @Post()
+  @ApiCreatedResponse({ type: CheckoutResponse })
   @ApiHeader({ name: 'Idempotency-Key', required: true })
   create(
     @Body() dto: CheckoutDto,
@@ -53,6 +67,7 @@ export class BuyerOrdersController {
   constructor(private readonly orders: OrdersService) {}
 
   @Get(':id')
+  @ApiOkResponse({ type: OrderResponse })
   findOne(
     @Param('id', ParseUUIDPipe) id: string,
     @Query('token') token?: string,
@@ -63,12 +78,25 @@ export class BuyerOrdersController {
 
   @Post(':id/cancel')
   @HttpCode(200)
+  @ApiOkResponse({ type: ManagerOrderResponse })
   cancel(
     @Param('id', ParseUUIDPipe) id: string,
     @Query('token') token?: string,
     @CurrentUser() user?: AuthUser,
   ) {
     return this.orders.cancelForBuyer(id, token, user);
+  }
+}
+
+@Controller('delivery-options')
+export class DeliveryController {
+  @Get()
+  @ApiOkResponse({ type: [DeliveryOptionResponse] })
+  list() {
+    return Object.entries(DELIVERY_COSTS).map(([method, cost]) => ({
+      method,
+      cost,
+    }));
   }
 }
 
@@ -79,6 +107,7 @@ export class MyOrdersController {
   constructor(private readonly orders: OrdersService) {}
 
   @Get()
+  @ApiOkResponse({ type: OrderPageResponse })
   list(@CurrentUser() user: AuthUser, @Query() query: PageQueryDto) {
     return this.orders.listOwn(user.id, query);
   }
@@ -92,17 +121,20 @@ export class ManagerOrdersController {
   constructor(private readonly orders: OrdersService) {}
 
   @Get()
+  @ApiOkResponse({ type: OrderPageResponse })
   list(@Query() query: ManagerOrdersQueryDto) {
     return this.orders.listAll(query);
   }
 
   @Get(':id')
+  @ApiOkResponse({ type: ManagerOrderResponse })
   findOne(@Param('id', ParseUUIDPipe) id: string) {
     return this.orders.findOne(id);
   }
 
   @Post(':id/status')
   @HttpCode(200)
+  @ApiOkResponse({ type: ManagerOrderResponse })
   changeStatus(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ChangeStatusDto,
@@ -112,7 +144,15 @@ export class ManagerOrdersController {
 
   @Post(':id/cancel')
   @HttpCode(200)
+  @ApiOkResponse({ type: ManagerOrderResponse })
   cancel(@Param('id', ParseUUIDPipe) id: string) {
     return this.orders.cancel(id);
   }
 }
+
+export type OrdersContract = [
+  Assert<Returns<OrdersService['findForBuyer'], OrderResponse>>,
+  Assert<Returns<OrdersService['findOne'], ManagerOrderResponse>>,
+  Assert<Returns<OrdersService['listAll'], OrderPageResponse>>,
+  Assert<Returns<CheckoutService['checkout'], CheckoutResponse>>,
+];

@@ -1,3 +1,5 @@
+import { ApiCreatedResponse, ApiOkResponse } from '@nestjs/swagger';
+import { AddressResponse } from './address.response.dto';
 import {
   Body,
   Controller,
@@ -23,11 +25,13 @@ import { AddressDto } from '../orders/dto/checkout.dto';
 export class AddressesController {
   constructor(private readonly prisma: PrismaService) {}
 
+  @ApiOkResponse({ type: [AddressResponse] })
   @Get()
   list(@CurrentUser() user: AuthUser) {
     return this.prisma.address.findMany({ where: { userId: user.id } });
   }
 
+  @ApiCreatedResponse({ type: AddressResponse })
   @Post()
   create(@CurrentUser() user: AuthUser, @Body() dto: AddressDto) {
     return this.prisma.address.create({

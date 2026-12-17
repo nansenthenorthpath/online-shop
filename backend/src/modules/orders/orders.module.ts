@@ -6,6 +6,7 @@ import {
   BuyerOrdersController,
   CheckoutController,
   ManagerOrdersController,
+  DeliveryController,
   MyOrdersController,
 } from './orders.controller';
 import { OrdersService } from './orders.service';
@@ -15,6 +16,7 @@ import { OrdersService } from './orders.service';
   controllers: [
     CheckoutController,
     BuyerOrdersController,
+    DeliveryController,
     MyOrdersController,
     ManagerOrdersController,
   ],
