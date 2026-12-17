@@ -1,11 +1,21 @@
 import { plainToInstance } from 'class-transformer';
-import { IsInt, Max, Min, validateSync } from 'class-validator';
+import {
+  IsInt,
+  IsNotEmpty,
+  IsString,
+  Max,
+  Min,
+  validateSync,
+} from 'class-validator';
 
 class EnvVariables {
   @IsInt()
   @Min(1)
   @Max(65535)
   PORT: number;
+  @IsString()
+  @IsNotEmpty()
+  DATABASE_URL: string;
 }
 
 export function validateEnvVariables(config: Record<string, unknown>) {
