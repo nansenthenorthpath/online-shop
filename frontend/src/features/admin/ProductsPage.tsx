@@ -1,15 +1,27 @@
+import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { type UseFormReturn, useForm } from 'react-hook-form';
+import { z } from 'zod';
+import { FieldError, integer, money, optionalMoney, parseAttributes, required } from '../../shared/form';
 import { api, ApiError, query } from '../../shared/api';
-import { moneyInput, parseMoney } from '../../shared/format';
+import { moneyInput } from '../../shared/format';
 import { ErrorMessage, Pager } from '../../shared/ui';
 import type { Product, ProductPage, Variant } from '../../shared/types';
 
-type VariantForm = { sku: string; price: string; oldPrice: string; stock: string; attributes: string };
+const variantSchema = z.object({
+  sku: required('SKU'),
+  price: money,
+  oldPrice: optionalMoney,
+  stock: integer('Stock', 0),
+  attributes: z.string().transform(parseAttributes),
+});
+type VariantInput = z.input<typeof variantSchema>;
+type VariantBody = z.output<typeof variantSchema>;
 
-const emptyVariant: VariantForm = { sku: '', price: '', oldPrice: '', stock: '0', attributes: '' };
+const emptyVariant: VariantInput = { sku: '', price: '', oldPrice: '', stock: '0', attributes: '' };
 
-function toForm(v: Variant): VariantForm {
+function toForm(v: Variant): VariantInput {
   return {
     sku: v.sku,
     price: moneyInput(v.price),
@@ -19,61 +31,48 @@ function toForm(v: Variant): VariantForm {
   };
 }
 
-function toBody(form: VariantForm) {
-  const attributes: Record<string, string> = {};
-  for (const pair of form.attributes.split(',')) {
-    const [key, value] = pair.split('=').map((part) => part.trim());
-    if (key && value) attributes[key] = value;
-  }
-  return {
-    sku: form.sku,
-    price: parseMoney(form.price),
-    oldPrice: form.oldPrice ? parseMoney(form.oldPrice) : null,
-    stock: Number(form.stock),
-    attributes,
-  };
-}
-
-function changes(base: Variant, form: VariantForm) {
-  const before = toBody(toForm(base));
-  const after = toBody(form);
+function changes(base: Variant, after: VariantBody) {
+  const before = variantSchema.parse(toForm(base));
   const patch: Record<string, unknown> = {};
-  for (const key of Object.keys(after) as (keyof typeof after)[]) {
+  for (const key of Object.keys(after) as (keyof VariantBody)[]) {
     if (JSON.stringify(after[key]) !== JSON.stringify(before[key])) patch[key] = after[key];
   }
   if ('stock' in patch) patch.expectedStock = base.stock;
   return patch;
 }
 
-function VariantFields({ value, onChange }: { value: VariantForm; onChange: (v: VariantForm) => void }) {
-  const set = (patch: Partial<VariantForm>) => onChange({ ...value, ...patch });
+function VariantFields({ form }: { form: UseFormReturn<VariantInput, unknown, VariantBody> }) {
+  const { errors } = form.formState;
   return (
     <div className="row">
-      <label>SKU<input required value={value.sku} onChange={(e) => set({ sku: e.target.value })} /></label>
-      <label>Price, UAH<input required value={value.price} onChange={(e) => set({ price: e.target.value })} /></label>
-      <label>Old price, UAH<input value={value.oldPrice} onChange={(e) => set({ oldPrice: e.target.value })} /></label>
-      <label>Stock<input required type="number" min={0} value={value.stock} onChange={(e) => set({ stock: e.target.value })} /></label>
-      <label>Attributes<input placeholder="color=red, size=M" value={value.attributes} onChange={(e) => set({ attributes: e.target.value })} /></label>
+      <label>SKU<input {...form.register('sku')} /><FieldError error={errors.sku} /></label>
+      <label>Price, UAH<input {...form.register('price')} /><FieldError error={errors.price} /></label>
+      <label>Old price, UAH<input {...form.register('oldPrice')} /><FieldError error={errors.oldPrice} /></label>
+      <label>Stock<input type="number" min={0} {...form.register('stock')} /><FieldError error={errors.stock} /></label>
+      <label>Attributes<input placeholder="color=red, size=M" {...form.register('attributes')} /></label>
     </div>
   );
 }
 
 function VariantEditor({ productId, variant, onDone }: { productId: string; variant?: Variant; onDone: () => void }) {
-  const [form, setForm] = useState(variant ? toForm(variant) : emptyVariant);
+  const form = useForm<VariantInput, unknown, VariantBody>({
+    resolver: zodResolver(variantSchema),
+    defaultValues: variant ? toForm(variant) : emptyVariant,
+  });
   const save = useMutation({
-    mutationFn: () => api(variant ? `/admin/variants/${variant.id}` : `/admin/products/${productId}/variants`, {
+    mutationFn: (values: VariantBody) => api(variant ? `/admin/variants/${variant.id}` : `/admin/products/${productId}/variants`, {
       method: variant ? 'PATCH' : 'POST',
-      body: variant ? changes(variant, form) : toBody(form),
+      body: variant ? changes(variant, values) : values,
     }),
-    onSuccess: () => { if (!variant) setForm(emptyVariant); onDone(); },
+    onSuccess: () => { if (!variant) form.reset(emptyVariant); onDone(); },
   });
   const remove = useMutation({
     mutationFn: () => api(`/admin/variants/${variant!.id}`, { method: 'DELETE' }),
     onSuccess: onDone,
   });
   return (
-    <form className="form" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
-      <VariantFields value={form} onChange={setForm} />
+    <form className="form" noValidate onSubmit={form.handleSubmit((values) => save.mutate(values))}>
+      <VariantFields form={form} />
       <div className="row">
         <button disabled={save.isPending}>{variant ? 'Save variant' : 'Add variant'}</button>
         {variant && <button className="destructive" type="button" disabled={remove.isPending} onClick={() => { if (confirm(`Delete variant ${variant.sku}?`)) remove.mutate(); }}>Delete variant</button>}
@@ -87,18 +86,40 @@ function VariantEditor({ productId, variant, onDone }: { productId: string; vari
   );
 }
 
+const productSchema = z.object({
+  name: required('Name'),
+  description: z.string(),
+  category: required('Category'),
+  photoUrl: z.union([z.literal(''), z.url('Enter a valid URL')]),
+});
+type ProductValues = z.infer<typeof productSchema>;
+
+function ProductFields({ form, categoryLabel }: { form: UseFormReturn<ProductValues>; categoryLabel: string }) {
+  const { errors } = form.formState;
+  return (
+    <>
+      <label>Name<input {...form.register('name')} /><FieldError error={errors.name} /></label>
+      <label>Description<textarea {...form.register('description')} /><FieldError error={errors.description} /></label>
+      <label>{categoryLabel}<input {...form.register('category')} /><FieldError error={errors.category} /></label>
+      <label>Photo URL<input type="url" {...form.register('photoUrl')} /><FieldError error={errors.photoUrl} /></label>
+    </>
+  );
+}
+
 function ProductEditor({ product, onDone }: { product: Product; onDone: () => void }) {
-  const [form, setForm] = useState({
-    name: product.name,
-    description: product.description,
-    category: product.category.name,
-    photoUrl: product.photoUrl ?? '',
+  const form = useForm<ProductValues>({
+    resolver: zodResolver(productSchema),
+    defaultValues: {
+      name: product.name,
+      description: product.description,
+      category: product.category.name,
+      photoUrl: product.photoUrl ?? '',
+    },
   });
-  const set = (patch: Partial<typeof form>) => setForm({ ...form, ...patch });
   const save = useMutation({
-    mutationFn: () => api(`/admin/products/${product.id}`, {
+    mutationFn: (values: ProductValues) => api(`/admin/products/${product.id}`, {
       method: 'PATCH',
-      body: { ...form, photoUrl: form.photoUrl || null },
+      body: { ...values, photoUrl: values.photoUrl || null },
     }),
     onSuccess: onDone,
   });
@@ -106,11 +127,8 @@ function ProductEditor({ product, onDone }: { product: Product; onDone: () => vo
     <details>
       <summary>{product.name} ({product.category.name}, variants: {product.variants.length})</summary>
       <div className="column">
-        <form className="form" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
-          <label>Name<input required value={form.name} onChange={(e) => set({ name: e.target.value })} /></label>
-          <label>Description<textarea value={form.description} onChange={(e) => set({ description: e.target.value })} /></label>
-          <label>Category<input required value={form.category} onChange={(e) => set({ category: e.target.value })} /></label>
-          <label>Photo URL<input type="url" value={form.photoUrl} onChange={(e) => set({ photoUrl: e.target.value })} /></label>
+        <form className="form" noValidate onSubmit={form.handleSubmit((values) => save.mutate(values))}>
+          <ProductFields form={form} categoryLabel="Category" />
           <div className="row"><button disabled={save.isPending}>Save product</button>{save.isSuccess && <span>Saved</span>}</div>
           <ErrorMessage error={save.error} />
         </form>
@@ -124,27 +142,37 @@ function ProductEditor({ product, onDone }: { product: Product; onDone: () => vo
 }
 
 function CreateProduct({ onDone }: { onDone: () => void }) {
-  const empty = { name: '', description: '', category: '', photoUrl: '' };
-  const [form, setForm] = useState(empty);
-  const [variant, setVariant] = useState(emptyVariant);
-  const set = (patch: Partial<typeof form>) => setForm({ ...form, ...patch });
-  const create = useMutation({
-    mutationFn: () => api('/admin/products', {
-      method: 'POST',
-      body: { ...form, photoUrl: form.photoUrl || undefined, variants: [toBody(variant)] },
-    }),
-    onSuccess: () => { setForm(empty); setVariant(emptyVariant); onDone(); },
+  const form = useForm<ProductValues>({
+    resolver: zodResolver(productSchema),
+    defaultValues: { name: '', description: '', category: '', photoUrl: '' },
   });
+  const variant = useForm<VariantInput, unknown, VariantBody>({
+    resolver: zodResolver(variantSchema),
+    defaultValues: emptyVariant,
+  });
+  const create = useMutation({
+    mutationFn: ({ values, first }: { values: ProductValues; first: VariantBody }) => api('/admin/products', {
+      method: 'POST',
+      body: { ...values, photoUrl: values.photoUrl || undefined, variants: [{ ...first, oldPrice: first.oldPrice ?? undefined }] },
+    }),
+    onSuccess: () => { form.reset(); variant.reset(); onDone(); },
+  });
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const valid = await Promise.all([form.trigger(), variant.trigger()]);
+    if (valid.includes(false)) return;
+    create.mutate({
+      values: productSchema.parse(form.getValues()),
+      first: variantSchema.parse(variant.getValues()),
+    });
+  };
   return (
     <details>
       <summary>Create a product</summary>
-      <form className="form" onSubmit={(e) => { e.preventDefault(); create.mutate(); }}>
-        <label>Name<input required value={form.name} onChange={(e) => set({ name: e.target.value })} /></label>
-        <label>Description<textarea value={form.description} onChange={(e) => set({ description: e.target.value })} /></label>
-        <label>Category (created if new)<input required value={form.category} onChange={(e) => set({ category: e.target.value })} /></label>
-        <label>Photo URL<input type="url" value={form.photoUrl} onChange={(e) => set({ photoUrl: e.target.value })} /></label>
+      <form className="form" noValidate onSubmit={submit}>
+        <ProductFields form={form} categoryLabel="Category (created if new)" />
         <h3>First variant</h3>
-        <VariantFields value={variant} onChange={setVariant} />
+        <VariantFields form={variant} />
         <button className="prominent" disabled={create.isPending}>Create product</button>
         {create.isSuccess && <span>Created</span>}
         <ErrorMessage error={create.error} />

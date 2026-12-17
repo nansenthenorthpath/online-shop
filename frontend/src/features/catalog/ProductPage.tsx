@@ -1,4 +1,8 @@
+import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useForm } from 'react-hook-form';
+import { z } from 'zod';
+import { FieldError, integer } from '../../shared/form';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { api } from '../../shared/api';
@@ -7,14 +11,19 @@ import { ErrorMessage } from '../../shared/ui';
 import type { Product } from '../../shared/types';
 import { addToCart } from '../cart/cart.api';
 
+const schema = z.object({ quantity: integer('Quantity', 1) });
+
 export function ProductPage() {
   const { id } = useParams();
   const client = useQueryClient();
   const product = useQuery({ queryKey: ['product', id], queryFn: () => api<Product>(`/products/${id}`) });
   const [selected, setSelected] = useState<string>();
-  const [quantity, setQuantity] = useState(1);
+  const form = useForm<z.input<typeof schema>, unknown, z.output<typeof schema>>({
+    resolver: zodResolver(schema),
+    defaultValues: { quantity: '1' },
+  });
   const add = useMutation({
-    mutationFn: (variantId: string) => addToCart(variantId, quantity),
+    mutationFn: ({ variantId, quantity }: { variantId: string; quantity: number }) => addToCart(variantId, quantity),
     onSuccess: () => client.invalidateQueries({ queryKey: ['cart'] }),
   });
 
@@ -43,9 +52,10 @@ export function ProductPage() {
         {data.variants.length === 0 && <p>This product has no variants.</p>}
       </fieldset>
       {variant && variant.stock > 0 ? (
-        <form className="row" onSubmit={(e) => { e.preventDefault(); add.mutate(variant.id); }}>
-          <input type="number" min={1} max={variant.stock} value={quantity} onChange={(e) => setQuantity(Number(e.target.value))} />
+        <form className="row" noValidate onSubmit={form.handleSubmit(({ quantity }) => add.mutate({ variantId: variant.id, quantity }))}>
+          <input type="number" aria-label="Quantity" min={1} max={variant.stock} {...form.register('quantity')} />
           <button className="prominent" disabled={add.isPending}>Add to cart</button>
+          <FieldError error={form.formState.errors.quantity} />
         </form>
       ) : (
         <p>Not available right now.</p>

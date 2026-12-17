@@ -1,18 +1,26 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useForm } from 'react-hook-form';
 import { Link } from 'react-router';
+import { z } from 'zod';
 import { api } from '../../shared/api';
 import { attributes, money } from '../../shared/format';
+import { FieldError, required } from '../../shared/form';
 import { useSession } from '../../shared/session';
 import { ErrorMessage } from '../../shared/ui';
 import type { Cart } from '../../shared/types';
 import { useCart } from './cart.api';
 
+const schema = z.object({ code: required('Promocode').max(64) });
+
 export function CartPage() {
   const id = useSession('cartId');
   const cart = useCart();
   const client = useQueryClient();
-  const [code, setCode] = useState('');
+  const form = useForm<z.infer<typeof schema>>({
+    resolver: zodResolver(schema),
+    defaultValues: { code: '' },
+  });
   const change = useMutation({
     mutationFn: (request: { path: string; method: string; body?: unknown }) =>
       api<Cart>(`/carts/${id}${request.path}`, request),
@@ -65,9 +73,10 @@ export function CartPage() {
           <button className="destructive" disabled={change.isPending} onClick={() => change.mutate({ path: '/promocode', method: 'DELETE' })}>Remove promocode</button>
         </div>
       ) : (
-        <form className="row" onSubmit={(e) => { e.preventDefault(); change.mutate({ path: '/promocode', method: 'POST', body: { code } }); }}>
-          <input placeholder="Promocode" required value={code} onChange={(e) => setCode(e.target.value)} />
+        <form className="row" noValidate onSubmit={form.handleSubmit((body) => change.mutate({ path: '/promocode', method: 'POST', body }))}>
+          <input placeholder="Promocode" {...form.register('code')} />
           <button disabled={change.isPending}>Apply</button>
+          <FieldError error={form.formState.errors.code} />
         </form>
       )}
       <ErrorMessage error={change.error} />

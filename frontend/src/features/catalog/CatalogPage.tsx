@@ -1,67 +1,77 @@
+import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { z } from 'zod';
+import { FieldError, optionalMoney, parseAttributes } from '../../shared/form';
 import { Link, useSearchParams } from 'react-router';
 import { api } from '../../shared/api';
-import { money, moneyInput, parseMoney } from '../../shared/format';
+import { money, moneyInput } from '../../shared/format';
 import { ErrorMessage, Pager } from '../../shared/ui';
 import type { Category, ProductPage } from '../../shared/types';
+
+const schema = z.object({
+  search: z.string(),
+  category: z.string(),
+  minPrice: optionalMoney,
+  maxPrice: optionalMoney,
+  attributes: z.string(),
+  inStock: z.boolean(),
+  sort: z.string(),
+});
+
+const empty = { search: '', category: '', minPrice: '', maxPrice: '', attributes: '', inStock: false, sort: 'newest' };
 
 function Filters() {
   const [params, setParams] = useSearchParams();
   const categories = useQuery({ queryKey: ['categories'], queryFn: () => api<Category[]>('/categories') });
   const price = (key: string) => (params.get(key) ? moneyInput(Number(params.get(key))) : '');
-  const [form, setForm] = useState({
-    search: params.get('search') ?? '',
-    category: params.get('category') ?? '',
-    minPrice: price('minPrice'),
-    maxPrice: price('maxPrice'),
-    attributes: [...params]
-      .flatMap(([key, value]) => {
-        const match = /^attributes\[(.+)\]$/.exec(key);
-        return match ? [`${match[1]}=${value}`] : [];
-      })
-      .join(', '),
-    inStock: params.get('inStock') === 'true',
-    sort: params.get('sort') ?? 'newest',
+  const form = useForm<z.input<typeof schema>, unknown, z.output<typeof schema>>({
+    resolver: zodResolver(schema),
+    defaultValues: {
+      search: params.get('search') ?? '',
+      category: params.get('category') ?? '',
+      minPrice: price('minPrice'),
+      maxPrice: price('maxPrice'),
+      attributes: [...params]
+        .flatMap(([key, value]) => {
+          const match = /^attributes\[(.+)\]$/.exec(key);
+          return match ? [`${match[1]}=${value}`] : [];
+        })
+        .join(', '),
+      inStock: params.get('inStock') === 'true',
+      sort: params.get('sort') ?? 'newest',
+    },
   });
-  const [error, setError] = useState<unknown>(null);
-  const set = (patch: Partial<typeof form>) => setForm({ ...form, ...patch });
+  const { errors } = form.formState;
 
-  function apply(event: React.FormEvent) {
-    event.preventDefault();
-    try {
-      const next = new URLSearchParams();
-      if (form.search) next.set('search', form.search);
-      if (form.category) next.set('category', form.category);
-      if (form.minPrice) next.set('minPrice', String(parseMoney(form.minPrice)));
-      if (form.maxPrice) next.set('maxPrice', String(parseMoney(form.maxPrice)));
-      if (form.inStock) next.set('inStock', 'true');
-      if (form.sort !== 'newest') next.set('sort', form.sort);
-      for (const pair of form.attributes.split(',')) {
-        const [key, value] = pair.split('=').map((part) => part.trim());
-        if (key && value) next.set(`attributes[${key}]`, value);
-      }
-      setError(null);
-      setParams(next);
-    } catch (e) {
-      setError(e);
+  function apply(values: z.output<typeof schema>) {
+    const next = new URLSearchParams();
+    if (values.search) next.set('search', values.search);
+    if (values.category) next.set('category', values.category);
+    if (values.minPrice !== null) next.set('minPrice', String(values.minPrice));
+    if (values.maxPrice !== null) next.set('maxPrice', String(values.maxPrice));
+    if (values.inStock) next.set('inStock', 'true');
+    if (values.sort !== 'newest') next.set('sort', values.sort);
+    for (const [key, value] of Object.entries(parseAttributes(values.attributes))) {
+      next.set(`attributes[${key}]`, value);
     }
+    setParams(next);
   }
 
   return (
-    <form className="form" onSubmit={apply}>
-      <label>Search<input value={form.search} onChange={(e) => set({ search: e.target.value })} /></label>
+    <form className="form" noValidate onSubmit={form.handleSubmit(apply)}>
+      <label>Search<input {...form.register('search')} /></label>
       <label>Category
-        <select value={form.category} onChange={(e) => set({ category: e.target.value })}>
+        <select key={categories.data ? 'loaded' : 'loading'} {...form.register('category')}>
           <option value="">All</option>
           {categories.data?.map((c) => <option key={c.id}>{c.name}</option>)}
         </select>
       </label>
-      <label>Price from, UAH<input value={form.minPrice} onChange={(e) => set({ minPrice: e.target.value })} /></label>
-      <label>Price to, UAH<input value={form.maxPrice} onChange={(e) => set({ maxPrice: e.target.value })} /></label>
-      <label>Attributes<input placeholder="color=red, size=M" value={form.attributes} onChange={(e) => set({ attributes: e.target.value })} /></label>
+      <label>Price from, UAH<input {...form.register('minPrice')} /><FieldError error={errors.minPrice} /></label>
+      <label>Price to, UAH<input {...form.register('maxPrice')} /><FieldError error={errors.maxPrice} /></label>
+      <label>Attributes<input placeholder="color=red, size=M" {...form.register('attributes')} /></label>
       <label>Sort
-        <select value={form.sort} onChange={(e) => set({ sort: e.target.value })}>
+        <select {...form.register('sort')}>
           <option value="newest">Newest</option>
           <option value="name">Name</option>
           <option value="price_asc">Price: low to high</option>
@@ -69,14 +79,13 @@ function Filters() {
         </select>
       </label>
       <div className="row">
-        <input id="inStock" type="checkbox" checked={form.inStock} onChange={(e) => set({ inStock: e.target.checked })} />
+        <input id="inStock" type="checkbox" {...form.register('inStock')} />
         <span>In stock only</span>
       </div>
       <div className="row">
         <button className="prominent">Apply filters</button>
-        <button type="button" onClick={() => { setParams({}); setForm({ search: '', category: '', minPrice: '', maxPrice: '', attributes: '', inStock: false, sort: 'newest' }); }}>Reset</button>
+        <button type="button" onClick={() => { setParams({}); form.reset(empty); }}>Reset</button>
       </div>
-      <ErrorMessage error={error} />
     </form>
   );
 }
