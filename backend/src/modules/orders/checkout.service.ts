@@ -129,7 +129,7 @@ export class CheckoutService {
           lineTotal: line.price * line.quantity,
         })),
       ));
-      await this.consumePromocode(tx, promocode, email);
+      await this.consumePromocode(tx, promocode, user?.email ?? email);
     }
 
     const totals = calculateTotals({

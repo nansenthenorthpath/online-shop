@@ -61,18 +61,31 @@ export async function refundedUnits(tx: Tx, orderId: string) {
   return units;
 }
 
+export async function promocodeCustomer(
+  tx: Tx,
+  order: { userId: string | null; email: string },
+) {
+  if (!order.userId) return order.email;
+  const user = await tx.user.findUniqueOrThrow({
+    where: { id: order.userId },
+    select: { email: true },
+  });
+  return user.email;
+}
+
 export async function releasePromocode(
   tx: Tx,
-  order: { promocodeId: string | null; email: string },
+  order: { promocodeId: string | null; userId: string | null; email: string },
 ) {
   if (!order.promocodeId) return;
+  const customer = await promocodeCustomer(tx, order);
   await tx.$executeRaw`
     UPDATE promocodes SET used_count = used_count - 1
     WHERE id = ${order.promocodeId}::uuid AND used_count > 0
   `;
   await tx.$executeRaw`
     UPDATE promocode_usages SET used_count = used_count - 1
-    WHERE promocode_id = ${order.promocodeId}::uuid AND email = ${order.email} AND used_count > 0
+    WHERE promocode_id = ${order.promocodeId}::uuid AND email = ${customer} AND used_count > 0
   `;
 }
 

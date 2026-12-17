@@ -261,4 +261,55 @@ describe('12 audit fixes', () => {
       expect(t.mailer.count('ORDER_CREATED', stuck)).toBe(1);
     }, 30_000);
   });
+  describe('the per-customer promocode limit follows the account', () => {
+    let variantId: string;
+    let headers: Record<string, string>;
+
+    beforeEach(async () => {
+      variantId = await t.api.createVariant(10);
+      await t.api.createPromocode('ONCE', 100);
+      const creds = { email: 'same@test.local', password: randomUUID() };
+      await t.api.request('POST', '/auth/register', { body: creds });
+      const login = await t.api.request<{ accessToken: string }>(
+        'POST',
+        '/auth/login',
+        { body: creds },
+      );
+      headers = { authorization: `Bearer ${login.body.accessToken}` };
+    });
+
+    const buy = (email: string) =>
+      order(variantId, 1, { headers, email, code: 'ONCE' });
+
+    it('does not reset when another email is typed at checkout', async () => {
+      expect((await buy('first@test.local')).status).toBe(201);
+
+      for (const email of ['second@test.local', 'third@test.local']) {
+        const res = await buy(email);
+        expect(res.status).toBe(409);
+        expect(res.body.code).toBe('PROMOCODE_CUSTOMER_LIMIT_REACHED');
+      }
+      expect(await t.db.discountedOrdersCount()).toBe(1);
+    });
+
+    it('is given back to the account when the order expires', async () => {
+      const first = await buy('first@test.local');
+      await t.db.makeReservationOverdue(first.body.id);
+      await t.jobs.expireOrders();
+
+      expect((await buy('second@test.local')).status).toBe(201);
+    });
+
+    it('is taken from the account again when a late payment revives the order', async () => {
+      const first = await buy('first@test.local');
+      const paymentId = await t.api.startPayment(first.body.id);
+      await t.db.makeReservationOverdue(first.body.id);
+      await t.jobs.expireOrders();
+      t.gateway.statuses.set(paymentId, 'SUCCEEDED');
+      await t.api.webhook('payment.succeeded', paymentId);
+      expect(await t.db.orderStatus(first.body.id)).toBe('PAID');
+
+      expect((await buy('second@test.local')).status).toBe(409);
+    });
+  });
 });

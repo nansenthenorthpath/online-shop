@@ -12,7 +12,11 @@ import {
 } from '../../infra/payments/payment-gateway';
 import { enqueueMail, enqueueRefund } from '../../infra/outbox/outbox';
 import { PrismaService } from '../../infra/prisma/prisma.service';
-import { lockOrder, reserveStock } from '../orders/order-state';
+import {
+  lockOrder,
+  promocodeCustomer,
+  reserveStock,
+} from '../orders/order-state';
 
 type Tx = Prisma.TransactionClient;
 type Outcome = 'SUCCEEDED' | 'FAILED';
@@ -150,6 +154,7 @@ export class PaymentsService {
 
   private async reclaimPromocode(tx: Tx, order: Order) {
     if (!order.promocodeId) return;
+    const customer = await promocodeCustomer(tx, order);
     await tx.$executeRaw`SAVEPOINT reclaim_promocode`;
     const total = await tx.$executeRaw`
       UPDATE promocodes SET used_count = used_count + 1
@@ -157,7 +162,7 @@ export class PaymentsService {
     `;
     const own = await tx.$executeRaw`
       UPDATE promocode_usages SET used_count = used_count + 1
-      WHERE promocode_id = ${order.promocodeId}::uuid AND email = ${order.email} AND used_count < max_uses
+      WHERE promocode_id = ${order.promocodeId}::uuid AND email = ${customer} AND used_count < max_uses
     `;
     if (total === 0 || own === 0) {
       await tx.$executeRaw`ROLLBACK TO SAVEPOINT reclaim_promocode`;
