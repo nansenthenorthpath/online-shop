@@ -109,6 +109,13 @@ const statements = [
          WHERE promocode_id IS NOT NULL AND status NOT IN ('EXPIRED','CANCELLED')
          GROUP BY 1) s
    WHERE s.promocode_id = p.id`,
+
+  `INSERT INTO promocode_usages (promocode_id, email, used_count, max_uses)
+   SELECT o.promocode_id, o.email, count(*), p.per_customer_limit
+   FROM orders o
+   JOIN promocodes p ON p.id = o.promocode_id
+   WHERE o.status NOT IN ('EXPIRED','CANCELLED')
+   GROUP BY o.promocode_id, o.email, p.per_customer_limit`,
 ];
 
 try {
