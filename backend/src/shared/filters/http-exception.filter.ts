@@ -7,6 +7,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import { mapDatabaseError } from './database-error';
 
 type ErrorBody = {
   code: string;
@@ -28,6 +29,15 @@ export class HttpExceptionFilter implements ExceptionFilter {
     }
 
     this.logger.error(exception);
+
+    const mapped = mapDatabaseError(exception);
+    if (mapped) {
+      const { status, code, message } = mapped;
+      if (status === 503) response.setHeader('Retry-After', '1');
+      response.status(status).json({ code, message } satisfies ErrorBody);
+      return;
+    }
+
     response.status(HttpStatus.INTERNAL_SERVER_ERROR).json({
       code: 'INTERNAL_SERVER_ERROR',
       message: 'Internal server error',
