@@ -1,6 +1,5 @@
 export type DiscountRule =
-  | { type: 'PERCENT'; value: number }
-  | { type: 'FIXED'; value: number };
+  { type: 'PERCENT'; value: number } | { type: 'FIXED'; value: number };
 
 export function calculateDiscount(
   eligibleSubtotal: number,
