@@ -7,3 +7,8 @@ process.env.PAYMENT_WEBHOOK_SECRET = 'test-webhook-secret';
 process.env.JWT_SECRET = 'test-jwt-secret-that-is-at-least-32-chars';
 process.env.REDIS_URL =
   process.env.TEST_REDIS_URL ?? 'redis://localhost:6379/15';
+process.env.PAYMENT_API_URL = 'http://localhost:4999';
+process.env.SMTP_URL = 'smtp://localhost:1999';
+process.env.MAIL_FROM = 'shop@test.local';
+process.env.PUBLIC_URL = 'http://localhost:3999';
+process.env.JOBS_ENABLED = 'false';

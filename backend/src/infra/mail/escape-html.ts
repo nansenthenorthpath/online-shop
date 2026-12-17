@@ -1,3 +1,11 @@
+const entities: Record<string, string> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;',
+};
+
 export function escapeHtml(value: string): string {
-  throw new Error(`not implemented: ${value.length}`);
+  return value.replace(/[&<>"']/g, (char) => entities[char]);
 }
