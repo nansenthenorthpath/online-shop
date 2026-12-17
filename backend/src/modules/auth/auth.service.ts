@@ -6,6 +6,7 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import { Prisma } from '@prisma/client';
 import { compare, hash } from 'bcryptjs';
+import { CartService } from '../cart/cart.service';
 import { LoginDto } from './dto/login.dto';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { RegisterDto } from './dto/register.dto';
@@ -15,6 +16,7 @@ export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwt: JwtService,
+    private readonly carts: CartService,
   ) {}
 
   async login(dto: LoginDto) {
@@ -27,6 +29,8 @@ export class AuthService {
         message: 'Wrong email or password',
       });
     }
+
+    if (dto.cartId) await this.carts.mergeGuestCart(dto.cartId, user.id);
 
     return { accessToken: await this.jwt.signAsync({ sub: user.id }) };
   }
