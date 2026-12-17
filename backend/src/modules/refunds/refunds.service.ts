@@ -124,10 +124,11 @@ export class RefundsService {
       amount: refund.amount,
       idempotencyKey: refund.id,
     });
-    await tx.refund.update({
-      where: { id: refundId },
+    const { count } = await tx.refund.updateMany({
+      where: { id: refundId, status: 'PENDING' },
       data: { status: 'SUCCEEDED' },
     });
+    if (count === 0) return;
     await enqueueMail(tx, 'REFUNDED', refund.order, `:${refundId}`);
   }
 

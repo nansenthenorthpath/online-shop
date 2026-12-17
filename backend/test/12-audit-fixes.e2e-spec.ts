@@ -151,4 +151,74 @@ describe('12 audit fixes', () => {
       expect(await t.db.stockOf(variantId)).toBe(3);
     });
   });
+  describe('a refund the provider reports as failed can be retried', () => {
+    let orderId: string;
+    let total: number;
+
+    beforeEach(async () => {
+      orderId = (await order(await t.api.createVariant(3), 1)).body.id;
+      await pay(orderId);
+      total = await t.db.orderTotal(orderId);
+    });
+
+    function refundFailed(refundId: string) {
+      const raw = JSON.stringify({
+        id: randomUUID(),
+        type: 'refund.failed',
+        refundId,
+      });
+      const signature = createHmac(
+        'sha256',
+        process.env.PAYMENT_WEBHOOK_SECRET!,
+      )
+        .update(raw)
+        .digest('hex');
+      return t.api.request('POST', '/webhooks/payments', {
+        body: raw,
+        headers: { 'x-signature': signature },
+      });
+    }
+    const move = (status: string) =>
+      t.api.request('POST', `/manager/orders/${orderId}/status`, {
+        admin: true,
+        body: { status },
+      });
+
+    it.each([
+      ['PAID', []],
+      ['SHIPPED', ['SHIPPED']],
+      ['DELIVERED', ['SHIPPED', 'DELIVERED']],
+    ])('a full refund of a %s order', async (status, path) => {
+      for (const step of path) expect((await move(step)).status).toBe(200);
+      const refund = await t.api.refund(orderId, total);
+      expect(refund.status).toBe(201);
+      expect(await t.db.orderStatus(orderId)).toBe('REFUNDED');
+      await t.jobs.drain();
+
+      const hook = await refundFailed((refund.body as { id: string }).id);
+
+      expect(hook.status).toBe(200);
+      expect(await t.db.orderStatus(orderId)).toBe(status);
+      expect((await t.api.refund(orderId, total)).status).toBe(201);
+      expect(await t.db.refundedSum(orderId)).toBe(total);
+    });
+
+    it('a failure that arrives while the provider call is still running', async () => {
+      const refund = await t.api.refund(orderId, total);
+      const id = (refund.body as { id: string }).id;
+      t.gateway.createRefund = async (input) => {
+        expect((await refundFailed(id)).status).toBe(200);
+        t.gateway.refunds.set(input.idempotencyKey, {
+          providerId: input.providerId,
+          amount: input.amount,
+        });
+        return { providerRefundId: 'ref_test' };
+      };
+
+      await t.jobs.drain();
+
+      expect(await t.db.refundedSum(orderId)).toBe(0);
+      expect(t.mailer.count('REFUNDED', orderId)).toBe(0);
+    });
+  });
 });
