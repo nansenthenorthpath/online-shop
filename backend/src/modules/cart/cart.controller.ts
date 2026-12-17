@@ -13,6 +13,7 @@ import { ApiBearerAuth } from '@nestjs/swagger';
 import type { AuthUser } from '../../shared/auth/auth.types';
 import { CurrentUser } from '../../shared/auth/current-user.decorator';
 import { OptionalJwtAuthGuard } from '../../shared/auth/jwt-auth.guard';
+import { ApplyPromocodeDto } from '../promocodes/dto/promocode.dto';
 import { CartService } from './cart.service';
 import { AddItemDto, SetQuantityDto } from './dto/cart.dto';
 
@@ -58,6 +59,23 @@ export class CartController {
     @CurrentUser() user?: AuthUser,
   ) {
     return this.carts.removeItem(id, variantId, user);
+  }
+
+  @Post(':id/promocode')
+  applyPromocode(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ApplyPromocodeDto,
+    @CurrentUser() user?: AuthUser,
+  ) {
+    return this.carts.applyPromocode(id, dto.code, user);
+  }
+
+  @Delete(':id/promocode')
+  removePromocode(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user?: AuthUser,
+  ) {
+    return this.carts.removePromocode(id, user);
   }
 
   @Post(':id/accept-prices')

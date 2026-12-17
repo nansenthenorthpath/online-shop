@@ -6,12 +6,43 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import type { AuthUser } from '../../shared/auth/auth.types';
+import { PromocodesService } from '../promocodes/promocodes.service';
 import { AddItemDto } from './dto/cart.dto';
 import { mergeCarts } from './merge-carts';
 
 @Injectable()
 export class CartService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly promocodes: PromocodesService,
+  ) {}
+
+  async applyPromocode(id: string, code: string, user?: AuthUser) {
+    await this.assertAccess(id, user);
+    const items = await this.prisma.cartItem.findMany({
+      where: { cartId: id },
+      include: { variant: { include: { product: true } } },
+    });
+    const promocodeId = await this.promocodes.findApplicable(
+      code,
+      items.map((item) => ({
+        categoryId: item.variant.product.categoryId,
+        lineTotal: item.variant.price * item.quantity,
+      })),
+    );
+
+    await this.prisma.cart.update({ where: { id }, data: { promocodeId } });
+    return this.view(id);
+  }
+
+  async removePromocode(id: string, user?: AuthUser) {
+    await this.assertAccess(id, user);
+    await this.prisma.cart.update({
+      where: { id },
+      data: { promocodeId: null },
+    });
+    return this.view(id);
+  }
 
   async create(user?: AuthUser) {
     const cart = user
@@ -166,7 +197,25 @@ export class CartService {
     }));
     const subtotal = items.reduce((sum, item) => sum + item.lineTotal, 0);
 
-    return { id: cart.id, items, subtotal, total: subtotal };
+    const promocode = cart.promocodeId
+      ? await this.promocodes.preview(
+          cart.promocodeId,
+          cart.items.map((item) => ({
+            categoryId: item.variant.product.categoryId,
+            lineTotal: item.variant.price * item.quantity,
+          })),
+        )
+      : null;
+    const discount = promocode?.discount ?? 0;
+
+    return {
+      id: cart.id,
+      items,
+      subtotal,
+      promocode,
+      discount,
+      total: subtotal - discount,
+    };
   }
 
   private async assertAccess(id: string, user?: AuthUser) {
