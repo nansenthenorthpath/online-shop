@@ -1,3 +1,6 @@
+import { ApiCreatedResponse } from '@nestjs/swagger';
+import type { Assert, Returns } from '../../shared/http/matches';
+import { PaymentResponse } from './dto/payment.response';
 import {
   BadRequestException,
   Controller,
@@ -22,6 +25,7 @@ export class PaymentsController {
     private readonly webhooks: WebhooksService,
   ) {}
 
+  @ApiCreatedResponse({ type: PaymentResponse })
   @Post('orders/:id/payments')
   @ApiHeader({ name: 'Idempotency-Key', required: true })
   start(
@@ -41,3 +45,7 @@ export class PaymentsController {
     return this.webhooks.handle(request.rawBody, signature);
   }
 }
+
+export type PaymentsContract = Assert<
+  Returns<PaymentsService['start'], PaymentResponse>
+>;

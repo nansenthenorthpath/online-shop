@@ -1,3 +1,6 @@
+import { ApiOkResponse } from '@nestjs/swagger';
+import type { Assert, Returns } from '../../shared/http/matches';
+import { RefundQuoteResponse } from './dto/refund.response';
 import {
   Body,
   Controller,
@@ -23,6 +26,7 @@ import { RefundsService } from './refunds.service';
 export class RefundsController {
   constructor(private readonly refunds: RefundsService) {}
 
+  @ApiOkResponse({ type: RefundQuoteResponse })
   @Post('quote')
   @HttpCode(200)
   quote(
@@ -42,3 +46,7 @@ export class RefundsController {
     return this.refunds.create(orderId, dto, key);
   }
 }
+
+export type RefundsContract = Assert<
+  Returns<RefundsService['quote'], RefundQuoteResponse>
+>;

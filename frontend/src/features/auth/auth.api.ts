@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../shared/api';
 import { session, useSession } from '../../shared/session';
-import type { User } from '../../shared/types';
+import type { AccessToken, Cart, User } from '../../shared/types';
 
 export function useUser() {
   const token = useSession('token');
@@ -24,11 +24,11 @@ export function useLogout() {
 
 export async function login(email: string, password: string) {
   const cartId = session.get('token') ? null : session.get('cartId');
-  const { accessToken } = await api<{ accessToken: string }>('/auth/login', {
+  const { accessToken } = await api<AccessToken>('/auth/login', {
     method: 'POST',
     body: { email, password, ...(cartId && { cartId }) },
   });
   session.set('token', accessToken);
-  const cart = await api<{ id: string }>('/carts', { method: 'POST', body: {} });
+  const cart = await api<Cart>('/carts', { method: 'POST', body: {} });
   session.set('cartId', cart.id);
 }

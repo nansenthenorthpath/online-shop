@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import { api, query } from '../../shared/api';
 import { ErrorMessage } from '../../shared/ui';
-import type { Order } from '../../shared/types';
+import type { Order, Payment } from '../../shared/types';
 import { OrderDetails } from './OrderDetails';
 
 function TimeLeft({ until }: { until: string }) {
@@ -36,11 +36,13 @@ export function OrderPage() {
     mutationFn: () => {
       const failed = order.data!.payments.filter((p) => p.status === 'FAILED').length;
       if (attempt.current.failed !== failed) attempt.current = { failed, key: crypto.randomUUID() };
-      return api<{ paymentUrl: string }>(`/orders/${id}/payments`, { method: 'POST', body: {}, key: attempt.current.key });
+      return api<Payment>(`/orders/${id}/payments`, { method: 'POST', body: {}, key: attempt.current.key });
     },
     onSuccess: (payment) => {
-      setPaymentUrl(payment.paymentUrl);
-      window.open(payment.paymentUrl, '_blank', 'noopener');
+      if (payment.paymentUrl) {
+        setPaymentUrl(payment.paymentUrl);
+        window.open(payment.paymentUrl, '_blank', 'noopener');
+      }
       void client.invalidateQueries({ queryKey });
     },
   });

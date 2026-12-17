@@ -4,7 +4,7 @@ import { Link, useSearchParams } from 'react-router';
 import { api } from '../../shared/api';
 import { money, moneyInput, parseMoney } from '../../shared/format';
 import { ErrorMessage, Pager } from '../../shared/ui';
-import type { Category, Page, Product } from '../../shared/types';
+import type { Category, ProductPage } from '../../shared/types';
 
 function Filters() {
   const [params, setParams] = useSearchParams();
@@ -86,7 +86,7 @@ export function CatalogPage() {
   const search = params.toString();
   const products = useQuery({
     queryKey: ['products', search],
-    queryFn: () => api<Page<Product>>(`/products?${search}`),
+    queryFn: () => api<ProductPage>(`/products?${search}`),
   });
 
   return (

@@ -1,3 +1,6 @@
+import { ApiCreatedResponse, ApiOkResponse } from '@nestjs/swagger';
+import type { Assert, Returns } from '../../shared/http/matches';
+import { AccessTokenResponse, UserResponse } from './dto/auth.response';
 import {
   Body,
   Controller,
@@ -18,17 +21,20 @@ import { RegisterDto } from './dto/register.dto';
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
+  @ApiCreatedResponse({ type: UserResponse })
   @Post('register')
   register(@Body() dto: RegisterDto) {
     return this.authService.register(dto);
   }
 
+  @ApiOkResponse({ type: AccessTokenResponse })
   @Post('login')
   @HttpCode(200)
   login(@Body() dto: LoginDto) {
     return this.authService.login(dto);
   }
 
+  @ApiOkResponse({ type: UserResponse })
   @Get('me')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
@@ -36,3 +42,8 @@ export class AuthController {
     return user;
   }
 }
+
+export type AuthContract = [
+  Assert<Returns<AuthService['register'], UserResponse>>,
+  Assert<Returns<AuthService['login'], AccessTokenResponse>>,
+];

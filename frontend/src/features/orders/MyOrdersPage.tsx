@@ -4,11 +4,11 @@ import { Link } from 'react-router';
 import { api } from '../../shared/api';
 import { date, money } from '../../shared/format';
 import { ErrorMessage, Pager } from '../../shared/ui';
-import type { Order, Page } from '../../shared/types';
+import type { OrderPage } from '../../shared/types';
 
 export function MyOrdersPage() {
   const [page, setPage] = useState(1);
-  const orders = useQuery({ queryKey: ['my-orders', page], queryFn: () => api<Page<Order>>(`/me/orders?page=${page}`) });
+  const orders = useQuery({ queryKey: ['my-orders', page], queryFn: () => api<OrderPage>(`/me/orders?page=${page}`) });
 
   if (orders.isLoading) return <p>Loading...</p>;
   if (!orders.data) return <ErrorMessage error={orders.error} />;

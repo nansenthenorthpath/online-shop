@@ -1,3 +1,6 @@
+import { ApiCreatedResponse, ApiOkResponse } from '@nestjs/swagger';
+import type { Assert, Returns } from '../../shared/http/matches';
+import { CartResponse } from './dto/cart.response';
 import {
   Body,
   Controller,
@@ -23,16 +26,19 @@ import { AddItemDto, SetQuantityDto } from './dto/cart.dto';
 export class CartController {
   constructor(private readonly carts: CartService) {}
 
+  @ApiCreatedResponse({ type: CartResponse })
   @Post()
   create(@CurrentUser() user?: AuthUser) {
     return this.carts.create(user);
   }
 
+  @ApiOkResponse({ type: CartResponse })
   @Get(':id')
   get(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user?: AuthUser) {
     return this.carts.get(id, user);
   }
 
+  @ApiCreatedResponse({ type: CartResponse })
   @Post(':id/items')
   addItem(
     @Param('id', ParseUUIDPipe) id: string,
@@ -42,6 +48,7 @@ export class CartController {
     return this.carts.addItem(id, dto, user);
   }
 
+  @ApiOkResponse({ type: CartResponse })
   @Patch(':id/items/:variantId')
   setQuantity(
     @Param('id', ParseUUIDPipe) id: string,
@@ -52,6 +59,7 @@ export class CartController {
     return this.carts.setQuantity(id, variantId, dto.quantity, user);
   }
 
+  @ApiOkResponse({ type: CartResponse })
   @Delete(':id/items/:variantId')
   removeItem(
     @Param('id', ParseUUIDPipe) id: string,
@@ -61,6 +69,7 @@ export class CartController {
     return this.carts.removeItem(id, variantId, user);
   }
 
+  @ApiCreatedResponse({ type: CartResponse })
   @Post(':id/promocode')
   applyPromocode(
     @Param('id', ParseUUIDPipe) id: string,
@@ -70,6 +79,7 @@ export class CartController {
     return this.carts.applyPromocode(id, dto.code, user);
   }
 
+  @ApiOkResponse({ type: CartResponse })
   @Delete(':id/promocode')
   removePromocode(
     @Param('id', ParseUUIDPipe) id: string,
@@ -78,6 +88,7 @@ export class CartController {
     return this.carts.removePromocode(id, user);
   }
 
+  @ApiCreatedResponse({ type: CartResponse })
   @Post(':id/accept-prices')
   acceptPrices(
     @Param('id', ParseUUIDPipe) id: string,
@@ -86,3 +97,5 @@ export class CartController {
     return this.carts.acceptPrices(id, user);
   }
 }
+
+export type CartContract = Assert<Returns<CartService['get'], CartResponse>>;

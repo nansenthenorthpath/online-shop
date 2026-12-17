@@ -3,9 +3,8 @@ import { useState } from 'react';
 import { api, query } from '../../shared/api';
 import { date } from '../../shared/format';
 import { ErrorMessage } from '../../shared/ui';
+import type { PaymentLog, WebhookLog } from '../../shared/types';
 
-type PaymentRequest = { id: string; type: string; body: unknown; result: string; createdAt: string };
-type Webhook = { id: string; type: string; body: string; result: string; receivedAt: string };
 
 export function LogsPage() {
   const [kind, setKind] = useState<'payment-log' | 'webhook-log'>('webhook-log');
@@ -14,7 +13,7 @@ export function LogsPage() {
   const [page, setPage] = useState(1);
   const logs = useQuery({
     queryKey: ['logs', kind, type, result, page],
-    queryFn: () => api<(PaymentRequest | Webhook)[]>(`/admin/${kind}${query({ type, page, ...(kind === 'webhook-log' && { result }) })}`),
+    queryFn: () => api<(PaymentLog | WebhookLog)[]>(`/admin/${kind}${query({ type, page, ...(kind === 'webhook-log' && { result }) })}`),
     refetchInterval: 5000,
   });
   const types = kind === 'payment-log'

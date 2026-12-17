@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { api, ApiError, query } from '../../shared/api';
 import { moneyInput, parseMoney } from '../../shared/format';
 import { ErrorMessage, Pager } from '../../shared/ui';
-import type { Page, Product, Variant } from '../../shared/types';
+import type { Product, ProductPage, Variant } from '../../shared/types';
 
 type VariantForm = { sku: string; price: string; oldPrice: string; stock: string; attributes: string };
 
@@ -159,7 +159,7 @@ export function ProductsPage() {
   const [search, setSearch] = useState('');
   const products = useQuery({
     queryKey: ['admin-products', page, search],
-    queryFn: () => api<Page<Product>>(`/products${query({ page, search, sort: 'newest' })}`),
+    queryFn: () => api<ProductPage>(`/products${query({ page, search, sort: 'newest' })}`),
     placeholderData: (previous) => previous,
   });
   const refresh = () => void client.invalidateQueries();

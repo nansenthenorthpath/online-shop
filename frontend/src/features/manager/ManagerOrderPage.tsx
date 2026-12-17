@@ -4,10 +4,10 @@ import { useParams } from 'react-router';
 import { api } from '../../shared/api';
 import { money, parseMoney } from '../../shared/format';
 import { ErrorMessage } from '../../shared/ui';
-import type { Order } from '../../shared/types';
+import type { ManagerOrder, RefundQuote } from '../../shared/types';
 import { OrderDetails } from '../orders/OrderDetails';
 
-function RefundForm({ order, onDone }: { order: Order; onDone: () => void }) {
+function RefundForm({ order, onDone }: { order: ManagerOrder; onDone: () => void }) {
   const key = useRef<string>(crypto.randomUUID());
   const [mode, setMode] = useState<'amount' | 'items'>('amount');
   const [amount, setAmount] = useState('');
@@ -49,7 +49,7 @@ function RefundForm({ order, onDone }: { order: Order; onDone: () => void }) {
   const quote = useQuery({
     queryKey: ['refund-quote', order.id, order.refundedAmount, selected],
     queryFn: () =>
-      api<{ amount: number }>(`/manager/orders/${order.id}/refunds/quote`, {
+      api<RefundQuote>(`/manager/orders/${order.id}/refunds/quote`, {
         method: 'POST',
         body: { items: selected },
       }),
@@ -75,14 +75,14 @@ function RefundForm({ order, onDone }: { order: Order; onDone: () => void }) {
             <thead><tr><th>Item</th><th>Bought</th><th>Already refunded</th><th>Units to refund</th><th>Returned to stock</th></tr></thead>
             <tbody>
               {order.items.map((line) => {
-                const left = line.quantity - (line.refundedQuantity ?? 0);
+                const left = line.quantity - line.refundedQuantity;
                 const quantity = items[line.id]?.quantity ?? 0;
-                const canRestock = quantity > 0 && quantity <= line.quantity - (line.restockedQuantity ?? 0);
+                const canRestock = quantity > 0 && quantity <= line.quantity - line.restockedQuantity;
                 return (
                   <tr key={line.id}>
                     <td>{line.variant.product.name} ({line.variant.sku})</td>
                     <td>{line.quantity}</td>
-                    <td>{line.refundedQuantity ?? 0}</td>
+                    <td>{line.refundedQuantity}</td>
                     <td><input type="number" aria-label={`Units to refund, ${line.variant.sku}`} min={0} max={left} disabled={left === 0} value={quantity} onChange={(e) => set(line.id, { quantity: Math.min(left, Math.max(0, Math.trunc(Number(e.target.value)))), restock: false })} /></td>
                     <td><input type="checkbox" aria-label={`Returned to stock, ${line.variant.sku}`} disabled={!canRestock} checked={items[line.id]?.restock ?? false} onChange={(e) => set(line.id, { restock: e.target.checked })} /></td>
                   </tr>
@@ -107,13 +107,13 @@ export function ManagerOrderPage() {
   const queryKey = ['manager-order', id];
   const order = useQuery({
     queryKey,
-    queryFn: () => api<Order>(`/manager/orders/${id}`),
+    queryFn: () => api<ManagerOrder>(`/manager/orders/${id}`),
     refetchInterval: 3000,
   });
   const refresh = () => void client.invalidateQueries({ queryKey });
   const action = useMutation({
     mutationFn: (request: { path: string; body: unknown }) =>
-      api<Order>(`/manager/orders/${id}${request.path}`, { method: 'POST', body: request.body }),
+      api<ManagerOrder>(`/manager/orders/${id}${request.path}`, { method: 'POST', body: request.body }),
     onSettled: refresh,
   });
 

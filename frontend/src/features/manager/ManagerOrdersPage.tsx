@@ -4,14 +4,14 @@ import { Link, useSearchParams } from 'react-router';
 import { api, query } from '../../shared/api';
 import { date, money, moneyInput, parseMoney } from '../../shared/format';
 import { ErrorMessage, Pager } from '../../shared/ui';
-import { ORDER_STATUSES, type Order, type Page } from '../../shared/types';
+import { ORDER_STATUSES, type OrderPage } from '../../shared/types';
 
 export function ManagerOrdersPage() {
   const [params, setParams] = useSearchParams();
   const search = params.toString();
   const orders = useQuery({
     queryKey: ['manager-orders', search],
-    queryFn: () => api<Page<Order>>(`/manager/orders?${search}`),
+    queryFn: () => api<OrderPage>(`/manager/orders?${search}`),
   });
   const amount = (key: string) => (params.get(key) ? moneyInput(Number(params.get(key))) : '');
   const [form, setForm] = useState({

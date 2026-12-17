@@ -8,11 +8,9 @@ import { api } from '../../shared/api';
 import { money } from '../../shared/format';
 import { session } from '../../shared/session';
 import { ErrorMessage } from '../../shared/ui';
-import type { Address } from '../../shared/types';
+import type { Address, Checkout, DeliveryOption } from '../../shared/types';
 import { useUser } from '../auth/auth.api';
 import { useCart } from '../cart/cart.api';
-
-const DELIVERY = { COURIER: 7000, POST: 5000, PICKUP: 0 };
 
 const schema = z.object({
   email: z.email('Enter a valid email'),
@@ -43,6 +41,11 @@ function CheckoutForm({ email, signedIn }: { email?: string; signedIn: boolean }
   const client = useQueryClient();
   const cart = useCart();
   const key = useRef<string>(crypto.randomUUID());
+  const delivery = useQuery({
+    queryKey: ['delivery-options'],
+    queryFn: () => api<DeliveryOption[]>('/delivery-options'),
+    staleTime: Infinity,
+  });
   const addresses = useQuery({
     queryKey: ['addresses'],
     queryFn: () => api<Address[]>('/me/addresses'),
@@ -61,7 +64,7 @@ function CheckoutForm({ email, signedIn }: { email?: string; signedIn: boolean }
 
   const place = useMutation({
     mutationFn: ({ city, street, ...values }: Values) =>
-      api<{ id: string; accessToken: string }>('/orders', {
+      api<Checkout>('/orders', {
         method: 'POST',
         key: key.current,
         body: { ...values, cartId: session.get('cartId'), address: { city, street } },
@@ -74,11 +77,13 @@ function CheckoutForm({ email, signedIn }: { email?: string; signedIn: boolean }
     },
   });
 
+  if (cart.isLoading || delivery.isLoading) return <p>Loading...</p>;
+  if (cart.error || !delivery.data) return <ErrorMessage error={cart.error ?? delivery.error} />;
   if (!cart.data || cart.data.items.length === 0) {
-    if (cart.isLoading) return <p>Loading...</p>;
     return <p>Your cart is empty. <Link to="/">Go to the catalog</Link></p>;
   }
   const { errors } = form.formState;
+  const deliveryCost = delivery.data.find((option) => option.method === method)?.cost ?? 0;
 
   return (
     <div className="column">
@@ -102,14 +107,14 @@ function CheckoutForm({ email, signedIn }: { email?: string; signedIn: boolean }
         <label>Street<input {...form.register('street')} />{errors.street && <span>{errors.street.message}</span>}</label>
         <label>Delivery
           <select {...form.register('deliveryMethod')}>
-            {Object.entries(DELIVERY).map(([name, cost]) => <option key={name} value={name}>{name} ({money(cost)})</option>)}
+            {delivery.data.map((option) => <option key={option.method} value={option.method}>{option.method} ({money(option.cost)})</option>)}
           </select>
         </label>
         <div>
           <div>Items: {money(cart.data.subtotal)}</div>
           <div>Discount: {money(cart.data.discount)}</div>
-          <div>Delivery: {money(DELIVERY[method])}</div>
-          <div><b>Total: {money(cart.data.total + DELIVERY[method])}</b></div>
+          <div>Delivery: {money(deliveryCost)}</div>
+          <div><b>Total: {money(cart.data.total + deliveryCost)}</b></div>
         </div>
         <button className="prominent" disabled={place.isPending}>{place.isPending ? 'Placing the order...' : 'Place order'}</button>
       </form>

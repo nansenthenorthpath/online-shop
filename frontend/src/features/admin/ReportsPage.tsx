@@ -3,11 +3,8 @@ import { useState } from 'react';
 import { api, query } from '../../shared/api';
 import { money } from '../../shared/format';
 import { ErrorMessage } from '../../shared/ui';
+import type { Conversion, PromocodeStats, SalesDay, TopProduct } from '../../shared/types';
 
-type Sales = { day: string; paidOrders: number; revenue: number; refunds: number; netRevenue: number; averageOrder: number };
-type Conversion = { placed: number; paid: number; expired: number; cancelled: number; paidShare: number };
-type TopProduct = { id: string; name: string; quantity: number; revenue: number };
-type PromocodeStats = { code: string; uses: number; discounts: number; revenue: number };
 
 function useReport<T>(name: string, suffix: string) {
   return useQuery({ queryKey: ['report', name, suffix], queryFn: () => api<T>(`/admin/reports/${name}${suffix}`) });
@@ -20,7 +17,7 @@ export function ReportsPage() {
     from: from && new Date(`${from}T00:00:00`).toISOString(),
     to: to && new Date(`${to}T23:59:59.999`).toISOString(),
   });
-  const sales = useReport<Sales[]>('sales', suffix);
+  const sales = useReport<SalesDay[]>('sales', suffix);
   const conversion = useReport<Conversion>('conversion', suffix);
   const top = useReport<TopProduct[]>('top-products', suffix);
   const promocodes = useReport<PromocodeStats[]>('promocodes', suffix);
