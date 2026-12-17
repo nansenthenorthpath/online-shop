@@ -121,15 +121,15 @@ Plus `outbox_messages`, `processed_webhook_events`, `webhook_events` and `paymen
 
 ## How it works and why
 
-**Overselling is impossible.** Checkout reserves stock with a conditional update, `UPDATE variants SET stock = stock - q WHERE id = $1 AND stock >= q`, inside the transaction that creates the order. The check and the write are one statement, so two buyers cannot both see the last unit. `CHECK (stock >= 0)` backs it up in the database. Variants are locked in id order to avoid deadlocks, and each process runs at most 5 checkout transactions at a time so a sale does not exhaust the connection pool. Promocode limits use the same conditional update.
+**Overselling is impossible.** Checkout reserves stock with a conditional update, `UPDATE variants SET stock = stock - q WHERE id = $1 AND stock >= q`, inside the transaction that creates the order. The check and the write are one statement, so two buyers cannot both see the last unit. `CHECK (stock >= 0)` backs it up in the database. Variants are locked in id order to avoid deadlocks, and each process runs at most 5 checkout transactions at a time so a sale does not exhaust the connection pool. Promocode limits use the same conditional update. An admin can change the stock of a variant only together with the value the change is based on (`expectedStock`), so a form opened before a sale cannot overwrite it. The per-customer promocode limit is counted by account for signed-in buyers and by email for guests.
 
 **Retries do not duplicate anything.** Orders have a unique idempotency key. An order can have one active payment, enforced by a partial unique index. Calls to the provider carry the local payment or refund id as their idempotency key, so a call that succeeded but timed out is safe to repeat.
 
 **Webhooks.** Every request is logged, then the HMAC of the raw body is verified. The event id is inserted into `processed_webhook_events` in the same transaction as the state change, so a duplicate finds the row and does nothing. `SUCCEEDED` is terminal, so a late `payment.failed` changes nothing. Lost webhooks are recovered by a job that polls pending payments every minute.
 
-**Refunds.** The order row is locked, the limit is checked and the refund is recorded together with an outbox message in one transaction. A worker calls the provider afterwards and retries with backoff until it succeeds. If the provider is down, the refund is delayed, not lost.
+**Refunds.** The order row is locked, the limit is checked and the refund is recorded together with an outbox message in one transaction. A worker calls the provider afterwards and retries with backoff until it succeeds. If the provider is down, the refund is delayed, not lost. If the provider reports `refund.failed`, the amount becomes refundable again and a fully refunded order returns to its previous status. Units already returned to stock are not returned again by a later refund or a cancellation.
 
-**Emails.** A state change and the message about it are written in one transaction (transactional outbox) under a unique key, and sent by a worker. If SMTP is down, the message waits.
+**Emails.** A state change and the message about it are written in one transaction (transactional outbox) under a unique key, and sent by a worker. If SMTP is down or hangs, the message waits and the messages behind it are still processed.
 
 **Reservations.** A job checks every 30 seconds for unpaid orders past their deadline and releases their stock and promocode usage. A payment that arrives later reserves again, or is refunded in full if the items are gone.
 
@@ -141,7 +141,7 @@ Reports on the seed data (100,000 orders, seeded in about 7 s), median of 5 runs
 | --- | --- | --- |
 | Sales by day | 4 ms | 27 ms |
 | Conversion | 2 ms | 17 ms |
-| Top products | 15 ms | 46 ms |
+| Top products | 17 ms | 111 ms |
 | Promocodes | 2 ms | 13 ms |
 
 ## Not done
@@ -153,4 +153,6 @@ Reports on the seed data (100,000 orders, seeded in about 7 s), median of 5 runs
 - An email can be sent twice if the process dies after SMTP accepted it and before the outbox row is marked done.
 - The mock payment service keeps its state in memory and forgets payments on restart.
 - Orders with a total of 0 are not special-cased and still go through the payment service.
-- A `refund.failed` webhook for a full refund returns the amount to the refundable balance but leaves the order in `REFUNDED`.
+- A `refund.failed` webhook for the refund of a cancelled order, or for an automatic refund of a late or duplicate payment, is recorded but there is no way to retry that refund from the API.
+- A guest can get past the per-customer promocode limit by checking out with a different email.
+- In the top products report only refunds of specific items reduce the number of units sold; a partial refund by amount reduces revenue only.
