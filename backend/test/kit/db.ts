@@ -1,0 +1,93 @@
+import { Pool } from 'pg';
+
+const url = process.env.DATABASE_URL!;
+if (!new URL(url).pathname.endsWith('_test')) {
+  throw new Error(
+    'Refusing to run e2e tests: database name must end with _test',
+  );
+}
+
+const pool = new Pool({ connectionString: url, max: 5 });
+
+async function scalar(sql: string, params: unknown[] = []): Promise<string> {
+  const { rows } = await pool.query<{ v: string }>(sql, params);
+  if (!rows[0]) throw new Error(`No rows for: ${sql}`);
+  return rows[0].v;
+}
+
+export const db = {
+  async reset() {
+    const { rows } = await pool.query<{ t: string }>(
+      `select quote_ident(tablename) as t from pg_tables
+       where schemaname = 'public' and tablename <> '_prisma_migrations'`,
+    );
+    if (rows.length === 0)
+      throw new Error('Test database has no tables: run migrations on it');
+    await pool.query(
+      `truncate ${rows.map((r) => r.t).join(', ')} restart identity cascade`,
+    );
+  },
+  close: () => pool.end(),
+
+  async setRole(email: string, role: 'ADMIN' | 'MANAGER') {
+    await pool.query(`update users set role = $2 where email = $1`, [
+      email,
+      role,
+    ]);
+  },
+  stockOf: async (variantId: string) =>
+    Number(
+      await scalar(`select stock as v from variants where id = $1`, [
+        variantId,
+      ]),
+    ),
+  orderStatus: (id: string) =>
+    scalar(`select status as v from orders where id = $1`, [id]),
+  orderTotal: async (id: string) =>
+    Number(await scalar(`select total as v from orders where id = $1`, [id])),
+  ordersCount: async () =>
+    Number(await scalar(`select count(*) as v from orders`)),
+  discountedOrdersCount: async () =>
+    Number(await scalar(`select count(*) as v from orders where discount > 0`)),
+  distinctOrderNumbers: async () =>
+    Number(await scalar(`select count(distinct number) as v from orders`)),
+  refundedSum: async (orderId: string) =>
+    Number(
+      await scalar(
+        `select coalesce(sum(amount), 0) as v from refunds where order_id = $1 and status <> 'FAILED'`,
+        [orderId],
+      ),
+    ),
+  async orderAmounts(orderId: string) {
+    const { rows } = await pool.query<{
+      total: string;
+      delivery: string;
+      discount: string;
+      items: string;
+    }>(
+      `select o.total, o.delivery_cost as delivery, o.discount,
+              coalesce(sum(i.price * i.quantity - i.discount), 0) as items
+       from orders o join order_items i on i.order_id = o.id
+       where o.id = $1 group by o.id`,
+      [orderId],
+    );
+    const r = rows[0];
+    if (!r) throw new Error(`No order with items: ${orderId}`);
+    return {
+      total: Number(r.total),
+      delivery: Number(r.delivery),
+      discount: Number(r.discount),
+      items: Number(r.items),
+    };
+  },
+  usersCount: async () =>
+    Number(await scalar(`select count(*) as v from users`)),
+  webhookLogCount: async () =>
+    Number(await scalar(`select count(*) as v from webhook_events`)),
+  async makeReservationOverdue(orderId: string) {
+    await pool.query(
+      `update orders set expires_at = now() - interval '1 second' where id = $1`,
+      [orderId],
+    );
+  },
+};
