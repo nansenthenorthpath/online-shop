@@ -44,10 +44,18 @@ Prisma defaults to `User` and `expiresAt`, so map these with `@@map` and `@map`.
 | --- | --- |
 | `users` | `email`, `role` |
 | `variants` | `id`, `stock` |
-| `orders` | `id`, `number`, `status`, `total`, `discount`, `delivery_cost`, `expires_at` |
+| `orders` | `id`, `number`, `status`, `total`, `discount`, `delivery_cost`, `expires_at`, `refunded_amount` |
+| `payments` | `order_id`, `status`, `is_duplicate`; only one row per order may be `PENDING` or `SUCCEEDED` unless it is a duplicate |
 | `order_items` | `order_id`, `price`, `quantity`, `discount` (discount of the whole line) |
 | `refunds` | `order_id`, `amount`, `status` (`FAILED` is excluded from sums) |
-| `webhook_events` | one row per received webhook, including rejected ones |
+| `webhook_events` | append-only log: one row per received webhook, including duplicates and rejected ones |
+| `processed_webhook_events` | deduplication: insert `event_id` only after the signature check, in the same transaction as the state change |
+| `promocode_usages` | per-customer counter: `used_count <= max_uses` is enforced by the database |
+
+## Money invariants
+
+- A refund of the order increments `orders.refunded_amount` atomically; the database rejects a sum above `total`.
+- A second successful payment for an already paid order is stored with `is_duplicate = true` and refunded automatically. That refund has `payment_id` set and does not count towards `refunded_amount`.
 
 ## Injection tokens to provide in `AppModule`
 
