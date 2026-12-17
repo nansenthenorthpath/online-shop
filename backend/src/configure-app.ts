@@ -4,6 +4,7 @@ import {
   ValidationError,
   ValidationPipe,
 } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { HttpExceptionFilter } from './shared/filters/http-exception.filter';
 
@@ -18,6 +19,8 @@ function flatten(errors: ValidationError[], parent = ''): object[] {
 }
 
 export function configureApp(app: INestApplication) {
+  (app as NestExpressApplication).set('query parser', 'extended');
+
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,

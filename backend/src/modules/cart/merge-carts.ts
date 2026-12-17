@@ -5,7 +5,15 @@ export function mergeCarts(
   user: CartLine[],
   stockByVariant: Record<string, number>,
 ): CartLine[] {
-  throw new Error(
-    `not implemented: ${guest.length}, ${user.length}, ${Object.keys(stockByVariant).length}`,
-  );
+  const totals = new Map<string, number>();
+  for (const { variantId, quantity } of [...user, ...guest]) {
+    totals.set(variantId, (totals.get(variantId) ?? 0) + quantity);
+  }
+
+  return [...totals]
+    .map(([variantId, quantity]) => ({
+      variantId,
+      quantity: Math.min(quantity, stockByVariant[variantId] ?? 0),
+    }))
+    .filter((line) => line.quantity > 0);
 }
