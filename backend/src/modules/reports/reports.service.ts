@@ -59,31 +59,39 @@ export class ReportsService {
   async topProducts(period: PeriodDto) {
     const { from, to } = this.range(period);
     return this.prisma.$queryRaw`
-      WITH sold AS (
-        SELECT i.variant_id,
-               sum(i.quantity) AS quantity,
-               sum(i.price * i.quantity - i.discount) AS revenue
+      WITH lines AS (
+        SELECT i.id, i.order_id, i.variant_id, i.quantity,
+               (i.price * i.quantity - i.discount)::numeric AS revenue
         FROM order_items i
         JOIN orders o ON o.id = i.order_id
         WHERE o.paid_at >= ${from} AND o.paid_at < ${to} AND o.status <> 'CANCELLED'
-        GROUP BY i.variant_id
       ), returned AS (
-        SELECT i.variant_id,
-               sum(ri.quantity) AS quantity,
-               sum((i.price * i.quantity - i.discount)::numeric * ri.quantity / i.quantity) AS revenue
+        SELECT ri.order_item_id, sum(ri.quantity) AS quantity
         FROM refund_items ri
         JOIN refunds r ON r.id = ri.refund_id AND r.status <> 'FAILED'
-        JOIN order_items i ON i.id = ri.order_item_id
-        JOIN orders o ON o.id = i.order_id
-        WHERE o.paid_at >= ${from} AND o.paid_at < ${to} AND o.status <> 'CANCELLED'
-        GROUP BY i.variant_id
+        GROUP BY ri.order_item_id
+      ), by_amount AS (
+        SELECT o.id AS order_id,
+               least(1, coalesce(sum(r.amount) FILTER (WHERE NOT f.has_items), 0)::numeric
+                 / nullif(o.total - coalesce(sum(r.amount) FILTER (WHERE f.has_items), 0), 0)) AS share
+        FROM refunds r
+        JOIN orders o ON o.id = r.order_id
+        CROSS JOIN LATERAL (
+          SELECT EXISTS (SELECT 1 FROM refund_items x WHERE x.refund_id = r.id) AS has_items
+        ) f
+        WHERE r.status <> 'FAILED' AND r.payment_id IS NULL
+          AND o.paid_at >= ${from} AND o.paid_at < ${to} AND o.status <> 'CANCELLED'
+        GROUP BY o.id, o.total
       )
       SELECT p.id, p.name,
-             sum(s.quantity - coalesce(x.quantity, 0))::int AS quantity,
-             round(sum(s.revenue - coalesce(x.revenue, 0)))::float8 AS revenue
-      FROM sold s
-      LEFT JOIN returned x USING (variant_id)
-      JOIN variants v ON v.id = s.variant_id
+             sum(CASE WHEN coalesce(a.share, 0) >= 1 THEN 0
+                      ELSE l.quantity - coalesce(x.quantity, 0) END)::int AS quantity,
+             round(sum(l.revenue * (l.quantity - coalesce(x.quantity, 0)) / l.quantity
+                       * (1 - coalesce(a.share, 0))))::float8 AS revenue
+      FROM lines l
+      LEFT JOIN returned x ON x.order_item_id = l.id
+      LEFT JOIN by_amount a ON a.order_id = l.order_id
+      JOIN variants v ON v.id = l.variant_id
       JOIN products p ON p.id = v.product_id
       GROUP BY p.id, p.name
       ORDER BY revenue DESC, p.id

@@ -312,4 +312,62 @@ describe('12 audit fixes', () => {
       expect((await buy('second@test.local')).status).toBe(409);
     });
   });
+  describe('top products accounts for refunds without items', () => {
+    let orderId: string;
+
+    beforeEach(async () => {
+      orderId = (await order(await t.api.createVariant(3), 2)).body.id;
+      await pay(orderId);
+    });
+
+    async function top() {
+      const to = new Date(Date.now() + 60_000).toISOString();
+      const res = await t.api.request<{ quantity: number; revenue: number }[]>(
+        'GET',
+        `/admin/reports/top-products?to=${to}`,
+        { admin: true },
+      );
+      expect(res.status).toBe(200);
+      return res.body.map(({ quantity, revenue }) => ({ quantity, revenue }));
+    }
+
+    it('counts everything when nothing was refunded', async () => {
+      expect(await top()).toEqual([{ quantity: 2, revenue: 20000 }]);
+    });
+
+    it('takes a partial amount off the revenue and keeps the units', async () => {
+      expect((await t.api.refund(orderId, 5000)).status).toBe(201);
+
+      expect(await top()).toEqual([{ quantity: 2, revenue: 15000 }]);
+    });
+
+    it('counts nothing after a full refund by amount', async () => {
+      expect((await t.api.refund(orderId, 20000)).status).toBe(201);
+
+      expect(await top()).toEqual([{ quantity: 0, revenue: 0 }]);
+    });
+
+    it('counts nothing after one unit is refunded and then the rest by amount', async () => {
+      const view = await t.api.request<{ items: { id: string }[] }>(
+        'GET',
+        `/manager/orders/${orderId}`,
+        { admin: true },
+      );
+      const units = await t.api.request(
+        'POST',
+        `/manager/orders/${orderId}/refunds`,
+        {
+          admin: true,
+          body: {
+            reason: 'test',
+            items: [{ orderItemId: view.body.items[0].id, quantity: 1 }],
+          },
+        },
+      );
+      expect(units.status).toBe(201);
+      expect((await t.api.refund(orderId, 10000)).status).toBe(201);
+
+      expect(await top()).toEqual([{ quantity: 0, revenue: 0 }]);
+    });
+  });
 });
