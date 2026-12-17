@@ -45,6 +45,22 @@ export async function releaseStock(
   }
 }
 
+export async function refundedUnits(tx: Tx, orderId: string) {
+  const items = await tx.refundItem.findMany({
+    where: { orderItem: { orderId } },
+    include: { refund: { select: { status: true } } },
+  });
+
+  const units = new Map<string, { restocked: number; kept: number }>();
+  for (const item of items) {
+    const line = units.get(item.orderItemId) ?? { restocked: 0, kept: 0 };
+    if (item.restock) line.restocked += item.quantity;
+    else if (item.refund.status !== 'FAILED') line.kept += item.quantity;
+    units.set(item.orderItemId, line);
+  }
+  return units;
+}
+
 export async function releasePromocode(
   tx: Tx,
   order: { promocodeId: string | null; email: string },
@@ -66,7 +82,17 @@ export async function cancelOrder(tx: Tx, id: string, allowed: OrderStatus[]) {
     throw invalidTransition('CANCELLED');
   }
 
-  await releaseStock(tx, order.items);
+  const units = await refundedUnits(tx, id);
+  await releaseStock(
+    tx,
+    order.items
+      .map((line) => {
+        const done = units.get(line.id);
+        const gone = (done?.restocked ?? 0) + (done?.kept ?? 0);
+        return { variantId: line.variantId, quantity: line.quantity - gone };
+      })
+      .filter((line) => line.quantity > 0),
+  );
   if (order.status === 'PENDING_PAYMENT') await releasePromocode(tx, order);
 
   const toRefund =

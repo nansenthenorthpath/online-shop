@@ -92,4 +92,63 @@ describe('12 audit fixes', () => {
       expect(await t.db.stockOf(variantId)).toBe(0);
     });
   });
+  describe('units are put back in stock once', () => {
+    let variantId: string;
+    let orderId: string;
+    let itemId: string;
+
+    beforeEach(async () => {
+      variantId = await t.api.createVariant(3);
+      orderId = (await order(variantId, 3)).body.id;
+      await pay(orderId);
+      const view = await t.api.request<{ items: { id: string }[] }>(
+        'GET',
+        `/manager/orders/${orderId}`,
+        { admin: true },
+      );
+      itemId = view.body.items[0].id;
+    });
+
+    const refundUnits = (quantity: number, restock: boolean) =>
+      t.api.request('POST', `/manager/orders/${orderId}/refunds`, {
+        admin: true,
+        body: {
+          reason: 'test',
+          items: [{ orderItemId: itemId, quantity, restock }],
+        },
+      });
+    const cancel = () =>
+      t.api.request('POST', `/manager/orders/${orderId}/cancel`, {
+        admin: true,
+        body: {},
+      });
+
+    it('cancelling skips units a refund already restocked', async () => {
+      expect((await refundUnits(1, true)).status).toBe(201);
+      expect(await t.db.stockOf(variantId)).toBe(1);
+
+      expect((await cancel()).status).toBe(200);
+      expect(await t.db.stockOf(variantId)).toBe(3);
+    });
+
+    it('cancelling skips units refunded without a return to stock', async () => {
+      expect((await refundUnits(1, false)).status).toBe(201);
+
+      expect((await cancel()).status).toBe(200);
+      expect(await t.db.stockOf(variantId)).toBe(2);
+    });
+
+    it('a repeated refund cannot restock units a failed refund already restocked', async () => {
+      const first = await refundUnits(3, true);
+      expect(first.status).toBe(201);
+      expect(await t.db.stockOf(variantId)).toBe(3);
+      await t.db.failRefund(String(first.body.id), orderId);
+
+      const again = await refundUnits(3, true);
+      expect(again.status).toBe(409);
+      expect(again.body.code).toBe('ALREADY_RESTOCKED');
+      expect((await refundUnits(3, false)).status).toBe(201);
+      expect(await t.db.stockOf(variantId)).toBe(3);
+    });
+  });
 });
