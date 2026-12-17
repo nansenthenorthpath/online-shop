@@ -221,4 +221,44 @@ describe('12 audit fixes', () => {
       expect(t.mailer.count('REFUNDED', orderId)).toBe(0);
     });
   });
+  describe('an email that hangs does not block the queue', () => {
+    it('delivers the messages behind it and retries it later', async () => {
+      const variantId = await t.api.createVariant(10);
+      const stuck = (await order(variantId, 1)).body.id;
+      const next = (await order(variantId, 1)).body.id;
+
+      let release = () => {};
+      const hang = new Promise<void>((resolve) => (release = resolve));
+      t.mailer.send = async (mail) => {
+        if (mail.orderId === stuck) {
+          await hang;
+          throw new Error('connection closed');
+        }
+        t.mailer.sent.push(mail);
+      };
+
+      const run = t.jobs.drain().then(
+        () => 'finished',
+        () => 'threw',
+      );
+      let timer: NodeJS.Timeout | undefined;
+      const outcome = await Promise.race([
+        run,
+        new Promise<string>((resolve) => {
+          timer = setTimeout(() => resolve('still blocked'), 8000);
+        }),
+      ]);
+      clearTimeout(timer);
+      release();
+      await run;
+
+      expect(outcome).toBe('finished');
+      expect(t.mailer.count('ORDER_CREATED', next)).toBe(1);
+      expect(t.mailer.count('ORDER_CREATED', stuck)).toBe(0);
+
+      delete (t.mailer as Partial<typeof t.mailer>).send;
+      await t.jobs.drain();
+      expect(t.mailer.count('ORDER_CREATED', stuck)).toBe(1);
+    }, 30_000);
+  });
 });

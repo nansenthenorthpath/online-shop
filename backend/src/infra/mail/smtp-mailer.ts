@@ -39,7 +39,12 @@ export class SmtpMailer implements Mailer {
     config: ConfigService,
     private readonly prisma: PrismaService,
   ) {
-    this.transport = createTransport(config.getOrThrow<string>('SMTP_URL'));
+    this.transport = createTransport({
+      url: config.getOrThrow<string>('SMTP_URL'),
+      connectionTimeout: 5_000,
+      greetingTimeout: 5_000,
+      socketTimeout: 10_000,
+    });
     this.from = config.getOrThrow<string>('MAIL_FROM');
     this.publicUrl = config.getOrThrow<string>('PUBLIC_URL');
   }
