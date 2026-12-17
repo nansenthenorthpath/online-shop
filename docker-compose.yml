@@ -9,7 +9,7 @@ x-backend: &backend
     REDIS_URL: redis://redis:6379
     SMTP_URL: smtp://mailpit:1025
     MAIL_FROM: shop@localhost
-    PUBLIC_URL: http://localhost:${API_PORT:-3000}
+    PUBLIC_URL: http://localhost:${WEB_PORT:-8080}
     JOBS_ENABLED: 'true'
 
 services:
@@ -82,6 +82,13 @@ services:
         condition: service_started
       payment-mock:
         condition: service_started
+
+  frontend:
+    build: ./frontend
+    ports:
+      - '127.0.0.1:${WEB_PORT:-8080}:80'
+    depends_on:
+      - backend
 
 volumes:
   postgres_data:
