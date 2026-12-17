@@ -12,7 +12,7 @@ import {
 } from '../../infra/payments/payment-gateway';
 import { enqueueMail, enqueueRefund } from '../../infra/outbox/outbox';
 import { PrismaService } from '../../infra/prisma/prisma.service';
-import { lockOrder, releaseStock } from '../orders/order-state';
+import { lockOrder, refundedUnits, releaseStock } from '../orders/order-state';
 import { calculateLineRefund } from './calculate-line-refund';
 import { CreateRefundDto, RefundItemDto } from './dto/create-refund.dto';
 
@@ -124,10 +124,11 @@ export class RefundsService {
       amount: refund.amount,
       idempotencyKey: refund.id,
     });
-    await tx.refund.update({
-      where: { id: refundId },
+    const { count } = await tx.refund.updateMany({
+      where: { id: refundId, status: 'PENDING' },
       data: { status: 'SUCCEEDED' },
     });
+    if (count === 0) return;
     await enqueueMail(tx, 'REFUNDED', refund.order, `:${refundId}`);
   }
 
@@ -140,6 +141,7 @@ export class RefundsService {
     const refunded = new Map(
       previous.map((row) => [row.orderItemId, row._sum.quantity ?? 0]),
     );
+    const units = await refundedUnits(tx, order.id);
 
     return items.map((item) => {
       const line = order.items.find((l) => l.id === item.orderItemId);
@@ -149,6 +151,14 @@ export class RefundsService {
         throw new ConflictException({
           code: 'REFUND_EXCEEDS_PAID',
           message: 'More units than were bought and not yet refunded',
+        });
+      }
+      const restocked = units.get(line.id)?.restocked ?? 0;
+      if (item.restock && restocked + item.quantity > line.quantity) {
+        throw new ConflictException({
+          code: 'ALREADY_RESTOCKED',
+          message: 'These units were already returned to stock',
+          details: { canRestock: line.quantity - restocked },
         });
       }
       return {

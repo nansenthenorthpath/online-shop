@@ -35,6 +35,15 @@ export const db = {
       role,
     ]);
   },
+  async failRefund(refundId: string, orderId: string) {
+    await pool.query(`update refunds set status = 'FAILED' where id = $1`, [
+      refundId,
+    ]);
+    await pool.query(
+      `update orders set refunded_amount = 0, status = 'PAID' where id = $1`,
+      [orderId],
+    );
+  },
   stockOf: async (variantId: string) =>
     Number(
       await scalar(`select stock as v from variants where id = $1`, [

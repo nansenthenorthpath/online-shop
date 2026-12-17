@@ -12,3 +12,4 @@ process.env.SMTP_URL = 'smtp://localhost:1999';
 process.env.MAIL_FROM = 'shop@test.local';
 process.env.PUBLIC_URL = 'http://localhost:3999';
 process.env.JOBS_ENABLED = 'false';
+process.env.MAIL_TIMEOUT_MS = '1500';

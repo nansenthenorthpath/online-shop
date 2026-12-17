@@ -1,4 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { withTimeout } from '../../shared/concurrency/with-timeout';
 import { MAILER, type Mailer } from '../../infra/mail/mailer';
 import type { OutboxJob } from '../../infra/outbox/outbox';
 import {
@@ -19,14 +21,18 @@ import type { Jobs } from '../../infra/jobs/jobs';
 @Injectable()
 export class JobsService implements Jobs {
   private readonly logger = new Logger(JobsService.name);
+  private readonly mailTimeoutMs: number;
 
   constructor(
+    config: ConfigService,
     private readonly prisma: PrismaService,
     private readonly payments: PaymentsService,
     private readonly refunds: RefundsService,
     @Inject(MAILER) private readonly mailer: Mailer,
     @Inject(PAYMENT_GATEWAY) private readonly gateway: PaymentGateway,
-  ) {}
+  ) {
+    this.mailTimeoutMs = Number(config.get('MAIL_TIMEOUT_MS') ?? 15_000);
+  }
 
   async expireOrders() {
     const overdue = await this.prisma.$queryRaw<{ id: string }[]>`
@@ -83,7 +89,8 @@ export class JobsService implements Jobs {
   async relay(ignoreBackoff = false) {
     const failed: string[] = [];
     for (;;) {
-      const more = await this.prisma.$transaction(
+      let claimed: string | undefined;
+      const step = this.prisma.$transaction(
         async (tx) => {
           const [message] = await tx.$queryRaw<
             ({ id: string; attempts: number } & OutboxJob)[]
@@ -92,17 +99,21 @@ export class JobsService implements Jobs {
             WHERE status = 'PENDING'
               AND (${ignoreBackoff} OR next_attempt_at <= now())
               AND NOT (id = ANY(${failed}::uuid[]))
-            ORDER BY created_at
+            ORDER BY (type = 'refund') DESC, created_at
             LIMIT 1
             FOR UPDATE SKIP LOCKED
           `;
           if (!message) return false;
+          claimed = message.id;
 
           await tx.$executeRaw`SAVEPOINT outbox_job`;
           try {
-            if (message.type === 'mail')
-              await this.mailer.send(message.payload);
-            else await this.refunds.execute(tx, message.payload.refundId);
+            if (message.type === 'mail') {
+              await withTimeout(
+                this.mailer.send(message.payload),
+                this.mailTimeoutMs,
+              );
+            } else await this.refunds.execute(tx, message.payload.refundId);
           } catch (error) {
             await tx.$executeRaw`ROLLBACK TO SAVEPOINT outbox_job`;
             this.logger.warn(`Outbox ${message.id} failed: ${String(error)}`);
@@ -125,6 +136,12 @@ export class JobsService implements Jobs {
         },
         { timeout: 30_000 },
       );
+      const more = await step.catch((error: unknown) => {
+        if (!claimed) throw error;
+        this.logger.warn(`Outbox ${claimed} failed: ${String(error)}`);
+        failed.push(claimed);
+        return true;
+      });
       if (!more) return;
     }
   }

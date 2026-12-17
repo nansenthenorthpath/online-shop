@@ -6,6 +6,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { PrismaService } from '../../infra/prisma/prisma.service';
+import { lockOrder } from '../orders/order-state';
 import { PaymentsService } from './payments.service';
 
 type Event = {
@@ -94,6 +95,12 @@ export class WebhooksService {
       });
       if (fresh.count === 0) return 'duplicate';
 
+      const found = await tx.$queryRaw<{ order_id: string }[]>`
+        SELECT order_id FROM refunds WHERE id::text = ${refundId}
+      `;
+      if (!found[0]) return 'no refund to fail';
+      const order = await lockOrder(tx, found[0].order_id);
+
       const rows = await tx.$queryRaw<
         { order_id: string; amount: number; payment_id: string | null }[]
       >`
@@ -104,9 +111,25 @@ export class WebhooksService {
       const refund = rows[0];
       if (!refund) return 'no refund to fail';
       if (!refund.payment_id) {
+        const previous =
+          order?.status === 'REFUNDED'
+            ? await tx.orderEvent.findFirst({
+                where: {
+                  orderId: refund.order_id,
+                  status: { in: ['PAID', 'SHIPPED', 'DELIVERED'] },
+                },
+                orderBy: { createdAt: 'desc' },
+              })
+            : null;
         await tx.order.update({
           where: { id: refund.order_id },
-          data: { refundedAmount: { decrement: refund.amount } },
+          data: {
+            refundedAmount: { decrement: refund.amount },
+            ...(previous && {
+              status: previous.status,
+              events: { create: { status: previous.status } },
+            }),
+          },
         });
       }
       return 'refund failed';
