@@ -64,7 +64,7 @@ function PromocodeForm({ promocode, onDone }: { promocode?: Promocode; onDone: (
         </select>
       </label>
       {form.categories.length > 0 && <div><button type="button" onClick={() => set({ categories: [] })}>Clear categories</button></div>}
-      <div className="row"><button disabled={save.isPending}>{promocode ? 'Save promocode' : 'Create promocode'}</button>{save.isSuccess && <span>Saved</span>}</div>
+      <div className="row"><button className="prominent" disabled={save.isPending}>{promocode ? 'Save promocode' : 'Create promocode'}</button>{save.isSuccess && <span>Saved</span>}</div>
       <ErrorMessage error={save.error} />
     </form>
   );

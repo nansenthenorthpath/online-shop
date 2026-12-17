@@ -45,7 +45,7 @@ export function ProductPage() {
       {variant && variant.stock > 0 ? (
         <form className="row" onSubmit={(e) => { e.preventDefault(); add.mutate(variant.id); }}>
           <input type="number" min={1} max={variant.stock} value={quantity} onChange={(e) => setQuantity(Number(e.target.value))} />
-          <button disabled={add.isPending}>Add to cart</button>
+          <button className="prominent" disabled={add.isPending}>Add to cart</button>
         </form>
       ) : (
         <p>Not available right now.</p>

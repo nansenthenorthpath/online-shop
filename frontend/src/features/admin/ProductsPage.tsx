@@ -76,7 +76,7 @@ function VariantEditor({ productId, variant, onDone }: { productId: string; vari
       <VariantFields value={form} onChange={setForm} />
       <div className="row">
         <button disabled={save.isPending}>{variant ? 'Save variant' : 'Add variant'}</button>
-        {variant && <button type="button" disabled={remove.isPending} onClick={() => { if (confirm(`Delete variant ${variant.sku}?`)) remove.mutate(); }}>Delete variant</button>}
+        {variant && <button className="destructive" type="button" disabled={remove.isPending} onClick={() => { if (confirm(`Delete variant ${variant.sku}?`)) remove.mutate(); }}>Delete variant</button>}
         {save.isSuccess && <span>Saved</span>}
       </div>
       <ErrorMessage error={save.error ?? remove.error} />
@@ -145,7 +145,7 @@ function CreateProduct({ onDone }: { onDone: () => void }) {
         <label>Photo URL<input type="url" value={form.photoUrl} onChange={(e) => set({ photoUrl: e.target.value })} /></label>
         <h3>First variant</h3>
         <VariantFields value={variant} onChange={setVariant} />
-        <button disabled={create.isPending}>Create product</button>
+        <button className="prominent" disabled={create.isPending}>Create product</button>
         {create.isSuccess && <span>Created</span>}
         <ErrorMessage error={create.error} />
       </form>

@@ -63,7 +63,7 @@ export function OrderPage() {
           {last?.status === 'PENDING' && <p>Waiting for the payment result. This page updates by itself. It can take up to a minute or two.</p>}
           {last?.status === 'FAILED' && <p>The payment failed. You can try again.</p>}
           <div className="row">
-            <button disabled={pay.isPending} onClick={() => pay.mutate()}>{pay.isPending ? 'Opening the payment page...' : last?.status === 'FAILED' ? 'Try to pay again' : 'Pay'}</button>
+            <button className="prominent" disabled={pay.isPending} onClick={() => pay.mutate()}>{pay.isPending ? 'Opening the payment page...' : last?.status === 'FAILED' ? 'Try to pay again' : 'Pay'}</button>
             {paymentUrl && last?.status !== 'FAILED' && <a href={paymentUrl} target="_blank" rel="noreferrer">Open the payment page</a>}
           </div>
           <ErrorMessage error={pay.error} />
@@ -72,7 +72,7 @@ export function OrderPage() {
       {data.status === 'PAID' && <p>The order is paid.</p>}
       {(data.status === 'PENDING_PAYMENT' || data.status === 'PAID') && (
         <div>
-          <button disabled={cancel.isPending} onClick={() => { if (confirm('Cancel this order?')) cancel.mutate(); }}>Cancel order</button>
+          <button className="destructive" disabled={cancel.isPending} onClick={() => { if (confirm('Cancel this order?')) cancel.mutate(); }}>Cancel order</button>
         </div>
       )}
       <ErrorMessage error={cancel.error} />
