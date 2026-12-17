@@ -9,11 +9,11 @@ import { PageQueryDto } from '../../orders/dto/orders-query.dto';
 
 export class PeriodDto {
   @IsOptional()
-  @IsDateString()
+  @IsDateString({ strict: true, strictSeparator: true })
   from?: string;
 
   @IsOptional()
-  @IsDateString()
+  @IsDateString({ strict: true, strictSeparator: true })
   to?: string;
 }
 
