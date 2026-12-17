@@ -14,6 +14,7 @@ import { CartModule } from './modules/cart/cart.module';
 import { CatalogModule } from './modules/catalog/catalog.module';
 import { PromocodesModule } from './modules/promocodes/promocodes.module';
 import { OrdersModule } from './modules/orders/orders.module';
+import { ReportsModule } from './modules/reports/reports.module';
 import { HealthModule } from './modules/health/health.module';
 import { validateEnvVariables } from './config/env.validation';
 
@@ -33,6 +34,7 @@ import { validateEnvVariables } from './config/env.validation';
     PaymentsModule,
     RefundsModule,
     JobsModule,
+    ReportsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

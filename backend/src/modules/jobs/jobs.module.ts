@@ -9,7 +9,11 @@ import { JobsService } from './jobs.service';
 @Global()
 @Module({
   imports: [PrismaModule, PaymentsModule, RefundsModule],
-  providers: [JobsService, JobsScheduler, { provide: JOBS, useExisting: JobsService }],
+  providers: [
+    JobsService,
+    JobsScheduler,
+    { provide: JOBS, useExisting: JobsService },
+  ],
   exports: [JOBS],
 })
 export class JobsModule {}
