@@ -8,16 +8,17 @@ NestJS backend for an online shop: catalog, cart, checkout with stock reservatio
 docker compose up --build
 ```
 
-This starts PostgreSQL, Redis, Mailpit, the mock payment service and the backend. Before the backend starts, a one-off `setup` container applies the migrations and seeds the database (skipped if it already has data). To run that step on its own: `docker compose run --rm setup`.
+This starts PostgreSQL, Redis, Mailpit, the mock payment service, the backend and the frontend. Before the backend starts, a one-off `setup` container applies the migrations and seeds the database (skipped if it already has data). To run that step on its own: `docker compose run --rm setup`.
 
 | What | Where |
 | --- | --- |
+| Shop UI | http://localhost:8080 |
 | API | http://localhost:3000 |
 | Swagger | http://localhost:3000/docs |
 | Emails (Mailpit) | http://localhost:8025 |
 | Mock payment service | http://localhost:4000 |
 
-Every host port can be changed: `API_PORT`, `POSTGRES_PORT`, `REDIS_PORT`, `SMTP_PORT`, `MAILPIT_PORT`, `MOCK_PORT`.
+Every host port can be changed: `WEB_PORT`, `API_PORT`, `POSTGRES_PORT`, `REDIS_PORT`, `SMTP_PORT`, `MAILPIT_PORT`, `MOCK_PORT`.
 
 `docker-compose.yml` contains local-only default values for `JWT_SECRET` and `PAYMENT_WEBHOOK_SECRET` so that the command above works without any setup. They are not secrets; set both variables yourself anywhere that is not your machine.
 
@@ -31,7 +32,9 @@ pnpm install
 pnpm dev
 ```
 
-Open http://localhost:5173. For a backend on another port: `API_URL=http://localhost:3001 pnpm dev`.
+Open http://localhost:5173. For a backend on another port: `API_URL=http://localhost:3001 pnpm dev`. Frontend tests: `pnpm test`.
+
+API types in `frontend/src/shared/api.gen.ts` are generated from the backend's OpenAPI schema. After changing a response or a DTO, run `pnpm gen:api` in `frontend/`.
 
 ## Test logins
 
@@ -146,9 +149,6 @@ Reports on the seed data (100,000 orders, seeded in about 7 s), median of 5 runs
 
 ## Not done
 
-- The frontend test for the payment waiting page. The frontend is not part of `docker compose up`, and its API types are written by hand instead of being generated.
-- Links in emails open the order as JSON from the API, not in the UI.
-- The API does not report how many units of an order item were already refunded, so the refund form cannot cap the quantity itself and relies on the server rejecting the excess.
 - The optional bonuses (k6 load test, waitlist, PDF invoice, price history, realtime stock).
 - An email can be sent twice if the process dies after SMTP accepted it and before the outbox row is marked done.
 - The mock payment service keeps its state in memory and forgets payments on restart.
