@@ -80,6 +80,13 @@ export const db = {
       items: Number(r.items),
     };
   },
+  activePaymentsCount: async (orderId: string) =>
+    Number(
+      await scalar(
+        `select count(*) as v from payments where order_id = $1 and status <> 'FAILED' and not is_duplicate`,
+        [orderId],
+      ),
+    ),
   usersCount: async () =>
     Number(await scalar(`select count(*) as v from users`)),
   webhookLogCount: async () =>
