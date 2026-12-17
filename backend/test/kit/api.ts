@@ -7,6 +7,17 @@ type ErrorBody = { code?: string; message?: string };
 export type Order = { id: string };
 export type Payment = { providerId: string };
 
+async function send(url: string, init: RequestInit, attempts = 40) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await fetch(url, init);
+    } catch (error) {
+      if (attempt === attempts) throw error;
+      await new Promise((r) => setTimeout(r, 50 + Math.random() * 400));
+    }
+  }
+}
+
 export function createApi(baseUrl: string) {
   const url = baseUrl.replace('[::1]', 'localhost');
   let token: string | undefined;
@@ -16,7 +27,7 @@ export function createApi(baseUrl: string) {
     body: unknown,
     headers: Record<string, string> = {},
   ): Promise<Res<T & ErrorBody>> {
-    const res = await fetch(url + path, {
+    const res = await send(url + path, {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...headers },
       body: typeof body === 'string' ? body : JSON.stringify(body),

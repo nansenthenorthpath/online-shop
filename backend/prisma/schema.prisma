@@ -176,6 +176,8 @@ model Order {
   promocodeId    String?      @map("promocode_id") @db.Uuid
   idempotencyKey String       @unique @map("idempotency_key")
   expiresAt      DateTime     @map("expires_at") @db.Timestamptz
+  paidAt         DateTime?    @map("paid_at") @db.Timestamptz
+  accessToken    String       @default(dbgenerated("(gen_random_uuid())::text")) @map("access_token")
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
   user           User?        @relation(fields: [userId], references: [id])
   promocode      Promocode?   @relation(fields: [promocodeId], references: [id])
@@ -186,6 +188,7 @@ model Order {
 
   @@index([status, expiresAt])
   @@index([createdAt])
+  @@index([paidAt])
   @@index([userId])
   @@index([email])
   @@map("orders")
@@ -224,6 +227,7 @@ model Payment {
   amount         Int
   status         PaymentStatus @default(PENDING)
   providerId     String?       @unique @map("provider_id")
+  paymentUrl     String?       @map("payment_url")
   idempotencyKey String        @unique @map("idempotency_key")
   isDuplicate    Boolean       @default(false) @map("is_duplicate")
   refunds        Refund[]
@@ -298,12 +302,14 @@ model PaymentRequestLog {
 }
 
 model OutboxMessage {
-  id        String       @id @default(uuid()) @db.Uuid
-  dedupeKey String       @unique @map("dedupe_key")
-  type      String
-  payload   Json
-  status    OutboxStatus @default(PENDING)
-  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  id            String       @id @default(uuid()) @db.Uuid
+  dedupeKey     String       @unique @map("dedupe_key")
+  type          String
+  payload       Json
+  status        OutboxStatus @default(PENDING)
+  attempts      Int          @default(0)
+  nextAttemptAt DateTime     @default(now()) @map("next_attempt_at") @db.Timestamptz
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz
 
   @@index([status, createdAt])
   @@map("outbox_messages")
