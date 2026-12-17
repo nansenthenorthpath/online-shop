@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { PrismaModule } from './infra/prisma/prisma.module';
+import { AuthModule } from './modules/auth/auth.module';
 import { HealthModule } from './modules/health/health.module';
 import { validateEnvVariables } from './config/env.validation';
 
@@ -11,6 +12,7 @@ import { validateEnvVariables } from './config/env.validation';
     ConfigModule.forRoot({ isGlobal: true, validate: validateEnvVariables }),
     PrismaModule,
     HealthModule,
+    AuthModule,
   ],
   controllers: [AppController],
   providers: [AppService],
