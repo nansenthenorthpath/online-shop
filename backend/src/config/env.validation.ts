@@ -3,6 +3,7 @@ import {
   IsInt,
   IsNotEmpty,
   IsString,
+  IsUrl,
   MinLength,
   Max,
   Min,
@@ -21,6 +22,26 @@ class EnvVariables {
   @IsString()
   @MinLength(32)
   JWT_SECRET: string;
+
+  @IsUrl({ require_tld: false, protocols: ['http', 'https'] })
+  PAYMENT_API_URL: string;
+
+  @IsString()
+  @MinLength(16)
+  PAYMENT_WEBHOOK_SECRET: string;
+
+  @IsUrl({ require_tld: false, protocols: ['redis', 'rediss'] })
+  REDIS_URL: string;
+
+  @IsUrl({ require_tld: false, protocols: ['smtp', 'smtps'] })
+  SMTP_URL: string;
+
+  @IsString()
+  @IsNotEmpty()
+  MAIL_FROM: string;
+
+  @IsUrl({ require_tld: false, protocols: ['http', 'https'] })
+  PUBLIC_URL: string;
 }
 
 export function validateEnvVariables(config: Record<string, unknown>) {
