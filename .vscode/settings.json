@@ -32,5 +32,5 @@
     "backend"
   ],
   "errorLens.onSave": true,
-  "files.autoSaveDelay": 2000
+  "files.autoSaveDelay": 300
 }
