@@ -5,7 +5,7 @@ export function OrderDetails({ order }: { order: Order }) {
   return (
     <div className="column">
       <div>
-        <div>Status: <b>{order.status}</b></div>
+        <div>Status: <span className="badge" data-status={order.status}>{order.status}</span></div>
         <div>Buyer: {order.email}</div>
         <div>Delivery: {order.deliveryMethod}, {order.address.city}, {order.address.street}</div>
         <div>Created: {date(order.createdAt)}</div>

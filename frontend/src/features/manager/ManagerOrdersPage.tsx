@@ -62,7 +62,7 @@ export function ManagerOrdersPage() {
         <label>Total from, UAH<input value={form.minTotal} onChange={(e) => set({ minTotal: e.target.value })} /></label>
         <label>Total to, UAH<input value={form.maxTotal} onChange={(e) => set({ maxTotal: e.target.value })} /></label>
         <div className="row">
-          <button>Apply filters</button>
+          <button className="prominent">Apply filters</button>
           <button type="button" onClick={() => { setParams({}); setForm({ status: '', email: '', promocode: '', from: '', to: '', minTotal: '', maxTotal: '' }); }}>Reset</button>
         </div>
       </form>
@@ -79,7 +79,7 @@ export function ManagerOrdersPage() {
                   <td><Link to={`/manager/orders/${o.id}`}>#{o.number}</Link></td>
                   <td>{date(o.createdAt)}</td>
                   <td>{o.email}</td>
-                  <td>{o.status}</td>
+                  <td><span className="badge" data-status={o.status}>{o.status}</span></td>
                   <td>{money(o.total)}</td>
                   <td>{money(o.refundedAmount)}</td>
                 </tr>

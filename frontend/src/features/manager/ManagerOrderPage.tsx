@@ -79,7 +79,7 @@ function RefundForm({ order, onDone }: { order: Order; onDone: () => void }) {
         </>
       )}
       <label>Reason<input required maxLength={500} value={reason} onChange={(e) => edit(() => setReason(e.target.value))} /></label>
-      <button disabled={refund.isPending}>Create refund</button>
+      <button className="prominent" disabled={refund.isPending}>Create refund</button>
       <ErrorMessage error={refund.error} />
     </form>
   );
@@ -111,7 +111,7 @@ export function ManagerOrderPage() {
       <div className="row">
         {status === 'PAID' && <button disabled={action.isPending} onClick={() => action.mutate({ path: '/status', body: { status: 'SHIPPED' } })}>Mark as shipped</button>}
         {status === 'SHIPPED' && <button disabled={action.isPending} onClick={() => action.mutate({ path: '/status', body: { status: 'DELIVERED' } })}>Mark as delivered</button>}
-        {(status === 'PAID' || status === 'PENDING_PAYMENT') && <button disabled={action.isPending} onClick={() => { if (confirm('Cancel this order?')) action.mutate({ path: '/cancel', body: {} }); }}>Cancel order</button>}
+        {(status === 'PAID' || status === 'PENDING_PAYMENT') && <button className="destructive" disabled={action.isPending} onClick={() => { if (confirm('Cancel this order?')) action.mutate({ path: '/cancel', body: {} }); }}>Cancel order</button>}
       </div>
       <ErrorMessage error={action.error} />
       {['PAID', 'SHIPPED', 'DELIVERED'].includes(status) && <RefundForm order={order.data} onDone={refresh} />}

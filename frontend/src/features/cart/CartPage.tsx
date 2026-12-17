@@ -49,7 +49,7 @@ export function CartPage() {
               </td>
               <td>{item.available === 0 ? 'Out of stock' : item.inStock ? `${item.available} left` : `Only ${item.available} left`}</td>
               <td>{money(item.lineTotal)}</td>
-              <td><button disabled={change.isPending} onClick={() => change.mutate({ path: `/items/${item.variantId}`, method: 'DELETE' })}>Remove</button></td>
+              <td><button className="destructive" disabled={change.isPending} onClick={() => change.mutate({ path: `/items/${item.variantId}`, method: 'DELETE' })}>Remove</button></td>
             </tr>
           ))}
         </tbody>
@@ -62,7 +62,7 @@ export function CartPage() {
       {promocode ? (
         <div className="row">
           <span>Promocode {promocode.code}{promocode.valid ? '' : ` (not applied: ${promocode.error?.message})`}</span>
-          <button disabled={change.isPending} onClick={() => change.mutate({ path: '/promocode', method: 'DELETE' })}>Remove promocode</button>
+          <button className="destructive" disabled={change.isPending} onClick={() => change.mutate({ path: '/promocode', method: 'DELETE' })}>Remove promocode</button>
         </div>
       ) : (
         <form className="row" onSubmit={(e) => { e.preventDefault(); change.mutate({ path: '/promocode', method: 'POST', body: { code } }); }}>
@@ -76,7 +76,7 @@ export function CartPage() {
         <div>Discount: {money(cart.data.discount)}</div>
         <div><b>Total: {money(cart.data.total)}</b></div>
       </div>
-      <div><Link to="/checkout">Go to checkout</Link></div>
+      <div><Link className="button prominent" to="/checkout">Go to checkout</Link></div>
     </div>
   );
 }

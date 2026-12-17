@@ -30,7 +30,7 @@ export function AuthPage() {
         <label>Password
           <input type="password" required minLength={mode === 'register' ? 8 : 1} value={password} onChange={(e) => setPassword(e.target.value)} />
         </label>
-        <button disabled={submit.isPending}>{mode === 'login' ? 'Log in' : 'Register'}</button>
+        <button className="prominent" disabled={submit.isPending}>{mode === 'login' ? 'Log in' : 'Register'}</button>
       </form>
       <ErrorMessage error={submit.error} />
       <div>

@@ -111,7 +111,7 @@ function CheckoutForm({ email, signedIn }: { email?: string; signedIn: boolean }
           <div>Delivery: {money(DELIVERY[method])}</div>
           <div><b>Total: {money(cart.data.total + DELIVERY[method])}</b></div>
         </div>
-        <button disabled={place.isPending}>{place.isPending ? 'Placing the order...' : 'Place order'}</button>
+        <button className="prominent" disabled={place.isPending}>{place.isPending ? 'Placing the order...' : 'Place order'}</button>
       </form>
       <ErrorMessage error={place.error} />
       {place.error && <p><Link to="/cart">Back to the cart</Link> (what you typed here is kept)</p>}

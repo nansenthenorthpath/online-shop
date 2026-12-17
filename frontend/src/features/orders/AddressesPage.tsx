@@ -26,13 +26,13 @@ export function AddressesPage() {
       {addresses.data?.length === 0 && <p>No saved addresses.</p>}
       <ul>
         {addresses.data?.map((a) => (
-          <li key={a.id}>{a.city}, {a.street} <button disabled={remove.isPending} onClick={() => remove.mutate(a.id)}>Delete</button></li>
+          <li key={a.id}>{a.city}, {a.street} <button className="destructive" disabled={remove.isPending} onClick={() => remove.mutate(a.id)}>Delete</button></li>
         ))}
       </ul>
       <form className="form" onSubmit={(e) => { e.preventDefault(); add.mutate(); }}>
         <label>City<input required value={city} onChange={(e) => setCity(e.target.value)} /></label>
         <label>Street<input required value={street} onChange={(e) => setStreet(e.target.value)} /></label>
-        <button disabled={add.isPending}>Add address</button>
+        <button className="prominent" disabled={add.isPending}>Add address</button>
       </form>
       <ErrorMessage error={addresses.error ?? add.error ?? remove.error} />
     </div>

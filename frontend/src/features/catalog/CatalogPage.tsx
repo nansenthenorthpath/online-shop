@@ -73,7 +73,7 @@ function Filters() {
         <span>In stock only</span>
       </div>
       <div className="row">
-        <button>Apply filters</button>
+        <button className="prominent">Apply filters</button>
         <button type="button" onClick={() => { setParams({}); setForm({ search: '', category: '', minPrice: '', maxPrice: '', attributes: '', inStock: false, sort: 'newest' }); }}>Reset</button>
       </div>
       <ErrorMessage error={error} />
@@ -92,28 +92,26 @@ export function CatalogPage() {
   return (
     <div className="column">
       <h1>Catalog</h1>
+      <div className="catalog">
       <Filters />
+      <div className="column">
       <ErrorMessage error={products.error} />
       {products.isLoading && <p>Loading...</p>}
       {products.data?.items.length === 0 && <p>No products found.</p>}
       {products.data && products.data.items.length > 0 && (
         <>
-          <table>
-            <thead><tr><th>Product</th><th>Category</th><th>Price</th><th>Availability</th></tr></thead>
-            <tbody>
-              {products.data.items.map((product) => {
-                const prices = product.variants.map((v) => v.price);
-                return (
-                  <tr key={product.id}>
-                    <td><Link to={`/products/${product.id}`}>{product.name}</Link></td>
-                    <td>{product.category.name}</td>
-                    <td>from {money(Math.min(...prices))}</td>
-                    <td>{product.variants.some((v) => v.stock > 0) ? 'In stock' : 'Out of stock'}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <ul className="products">
+            {products.data.items.map((product) => (
+              <li key={product.id}>
+                <Link to={`/products/${product.id}`}>
+                  <small>{product.category.name}</small>
+                  <b>{product.name}</b>
+                  <span>from {money(Math.min(...product.variants.map((v) => v.price)))}</span>
+                  <small>{product.variants.some((v) => v.stock > 0) ? 'In stock' : 'Out of stock'}</small>
+                </Link>
+              </li>
+            ))}
+          </ul>
           <Pager {...products.data} onChange={(page) => {
             const next = new URLSearchParams(params);
             next.set('page', String(page));
@@ -121,6 +119,8 @@ export function CatalogPage() {
           }} />
         </>
       )}
+      </div>
+      </div>
     </div>
   );
 }

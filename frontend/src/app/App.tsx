@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { Link, Navigate, Route, Routes } from 'react-router';
+import { type ReactNode, useEffect, useRef } from 'react';
+import { Navigate, NavLink, Route, Routes, useLocation } from 'react-router';
 import { LogsPage } from '../features/admin/LogsPage';
 import { ProductsPage } from '../features/admin/ProductsPage';
 import { PromocodesPage } from '../features/admin/PromocodesPage';
@@ -32,32 +32,63 @@ const admin: Role[] = ['ADMIN'];
 export function App() {
   const { user } = useUser();
   const logout = useLogout();
+  const menu = useRef<HTMLDetailsElement>(null);
+  const { pathname } = useLocation();
+
+  useEffect(() => {
+    if (menu.current) menu.current.open = false;
+  }, [pathname]);
+
+  useEffect(() => {
+    const close = (event: Event) => {
+      const element = menu.current;
+      if (!element?.open) return;
+      if (event instanceof KeyboardEvent ? event.key === 'Escape' : !element.contains(event.target as Node)) {
+        element.open = false;
+      }
+    };
+    document.addEventListener('pointerdown', close);
+    document.addEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('pointerdown', close);
+      document.removeEventListener('keydown', close);
+    };
+  }, []);
 
   return (
-    <div className="column">
-      <nav className="row">
-        <Link to="/">Catalog</Link>
-        <Link to="/cart">Cart</Link>
-        {user && <Link to="/me/orders">My orders</Link>}
-        {user && <Link to="/me/addresses">My addresses</Link>}
-        {user && staff.includes(user.role) && <Link to="/manager/orders">Manager: orders</Link>}
-        {user?.role === 'ADMIN' && (
-          <>
-            <Link to="/admin/products">Admin: products</Link>
-            <Link to="/admin/promocodes">Admin: promocodes</Link>
-            <Link to="/admin/reports">Admin: reports</Link>
-            <Link to="/admin/logs">Admin: logs</Link>
-          </>
-        )}
-        {user ? (
-          <>
-            <span>{user.email} ({user.role})</span>
-            <button onClick={logout}>Log out</button>
-          </>
-        ) : (
-          <Link to="/login">Log in / Register</Link>
-        )}
-      </nav>
+    <div>
+      <header className="topbar">
+        <nav className="nav glass">
+          <div className="nav-links">
+            <NavLink to="/" end>Catalog</NavLink>
+            <NavLink to="/cart">Cart</NavLink>
+            {user && <NavLink to="/me/orders">Orders</NavLink>}
+          </div>
+          <div className="nav-end">
+            {user ? (
+              <details className="menu" ref={menu}>
+                <summary>{user.role === 'CUSTOMER' ? 'Account' : user.role === 'ADMIN' ? 'Admin' : 'Manager'}</summary>
+                <div className="menu-panel">
+                  <div className="menu-who">{user.email} ({user.role})</div>
+                  <NavLink to="/me/addresses">My addresses</NavLink>
+                  {staff.includes(user.role) && <NavLink to="/manager/orders">Manage orders</NavLink>}
+                  {user.role === 'ADMIN' && (
+                    <>
+                      <NavLink to="/admin/products">Products</NavLink>
+                      <NavLink to="/admin/promocodes">Promocodes</NavLink>
+                      <NavLink to="/admin/reports">Reports</NavLink>
+                      <NavLink to="/admin/logs">Logs</NavLink>
+                    </>
+                  )}
+                  <button onClick={logout}>Log out</button>
+                </div>
+              </details>
+            ) : (
+              <div className="nav-links"><NavLink to="/login">Log in</NavLink></div>
+            )}
+          </div>
+        </nav>
+      </header>
       <main>
         <Routes>
           <Route path="/" element={<CatalogPage />} />

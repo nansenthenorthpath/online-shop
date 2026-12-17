@@ -23,7 +23,7 @@ export function MyOrdersPage() {
               <tr key={o.id}>
                 <td><Link to={`/orders/${o.id}`}>#{o.number}</Link></td>
                 <td>{date(o.createdAt)}</td>
-                <td>{o.status}</td>
+                <td><span className="badge" data-status={o.status}>{o.status}</span></td>
                 <td>{money(o.total)}</td>
               </tr>
             ))}
