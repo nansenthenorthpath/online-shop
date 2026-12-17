@@ -100,10 +100,36 @@ export class CatalogService {
     );
   }
 
-  updateVariant(id: string, data: UpdateVariantDto) {
-    return this.handle(() =>
-      this.prisma.variant.update({ where: { id }, data }),
-    );
+  updateVariant(id: string, { expectedStock, ...data }: UpdateVariantDto) {
+    if (data.stock !== undefined && expectedStock === undefined) {
+      throw new BadRequestException({
+        code: 'VALIDATION_ERROR',
+        message: 'expectedStock is required when stock is changed',
+      });
+    }
+
+    return this.handle(async () => {
+      if (data.stock === undefined) {
+        return this.prisma.variant.update({ where: { id }, data });
+      }
+
+      return this.prisma.$transaction(async (tx) => {
+        const { count } = await tx.variant.updateMany({
+          where: { id, stock: expectedStock },
+          data,
+        });
+        const variant = await tx.variant.findUnique({ where: { id } });
+        if (!variant) throw new NotFoundException('Variant not found');
+        if (count === 0) {
+          throw new ConflictException({
+            code: 'STOCK_CHANGED',
+            message: 'The stock has changed since it was loaded',
+            details: { stock: variant.stock },
+          });
+        }
+        return variant;
+      });
+    });
   }
 
   async removeVariant(id: string) {

@@ -41,7 +41,13 @@ export class CreateVariantDto {
   attributes?: Record<string, string>;
 }
 
-export class UpdateVariantDto extends PartialType(CreateVariantDto) {}
+export class UpdateVariantDto extends PartialType(CreateVariantDto) {
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(2147483647)
+  expectedStock?: number;
+}
 
 export class CreateProductDto {
   @IsString()

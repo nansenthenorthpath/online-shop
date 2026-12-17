@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { api, query } from '../../shared/api';
+import { api, ApiError, query } from '../../shared/api';
 import { moneyInput, parseMoney } from '../../shared/format';
 import { ErrorMessage, Pager } from '../../shared/ui';
 import type { Page, Product, Variant } from '../../shared/types';
@@ -34,6 +34,17 @@ function toBody(form: VariantForm) {
   };
 }
 
+function changes(base: Variant, form: VariantForm) {
+  const before = toBody(toForm(base));
+  const after = toBody(form);
+  const patch: Record<string, unknown> = {};
+  for (const key of Object.keys(after) as (keyof typeof after)[]) {
+    if (JSON.stringify(after[key]) !== JSON.stringify(before[key])) patch[key] = after[key];
+  }
+  if ('stock' in patch) patch.expectedStock = base.stock;
+  return patch;
+}
+
 function VariantFields({ value, onChange }: { value: VariantForm; onChange: (v: VariantForm) => void }) {
   const set = (patch: Partial<VariantForm>) => onChange({ ...value, ...patch });
   return (
@@ -52,7 +63,7 @@ function VariantEditor({ productId, variant, onDone }: { productId: string; vari
   const save = useMutation({
     mutationFn: () => api(variant ? `/admin/variants/${variant.id}` : `/admin/products/${productId}/variants`, {
       method: variant ? 'PATCH' : 'POST',
-      body: toBody(form),
+      body: variant ? changes(variant, form) : toBody(form),
     }),
     onSuccess: () => { if (!variant) setForm(emptyVariant); onDone(); },
   });
@@ -69,6 +80,9 @@ function VariantEditor({ productId, variant, onDone }: { productId: string; vari
         {save.isSuccess && <span>Saved</span>}
       </div>
       <ErrorMessage error={save.error ?? remove.error} />
+      {save.error instanceof ApiError && save.error.code === 'STOCK_CHANGED' && (
+        <div><button type="button" onClick={onDone}>Load the current stock</button></div>
+      )}
     </form>
   );
 }
@@ -101,7 +115,7 @@ function ProductEditor({ product, onDone }: { product: Product; onDone: () => vo
           <ErrorMessage error={save.error} />
         </form>
         <h3>Variants</h3>
-        {product.variants.map((v) => <VariantEditor key={v.id} productId={product.id} variant={v} onDone={onDone} />)}
+        {product.variants.map((v) => <VariantEditor key={`${v.id}:${v.price}:${v.oldPrice}:${v.stock}`} productId={product.id} variant={v} onDone={onDone} />)}
         <h3>New variant</h3>
         <VariantEditor productId={product.id} onDone={onDone} />
       </div>
