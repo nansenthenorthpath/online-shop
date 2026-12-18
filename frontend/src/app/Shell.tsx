@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from
 import { useLogout, useUser } from '../features/auth/auth.api';
 import { useCart } from '../features/cart/cart.api';
 import { CompareTray } from '../features/catalog/compare';
+import { isDemo, restartDemo } from '../demo';
 import { Icon, Menu, useToast } from '../ui';
 
 function SearchBox() {
@@ -61,6 +62,12 @@ export function Shell() {
   return (
     <div className="app">
       <a className="skip-link" href="#main">Skip to content</a>
+      {isDemo && (
+        <div className="demo-bar" role="note">
+          <span><strong>Demo mode</strong> · data lives in this browser and nothing is sent to a server</span>
+          <button type="button" className="link-button" onClick={restartDemo}>Reset demo</button>
+        </div>
+      )}
       <header className="site-header">
         <div className="site-header-inner">
           <Link to="/" className="brand"><Icon name="bag" />Shop</Link>

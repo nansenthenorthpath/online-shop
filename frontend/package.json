@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:live": "VITE_DEMO=false vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "gen:api": "pnpm -s --dir ../backend openapi > .openapi.json && openapi-typescript .openapi.json -o src/shared/api.gen.ts && rm .openapi.json",

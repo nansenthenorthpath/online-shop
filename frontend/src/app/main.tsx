@@ -3,6 +3,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router';
 import { CompareProvider } from '../features/catalog/compare';
+import { installDemo, isDemo } from '../demo';
 import { ToastProvider } from '../ui';
 import { App } from './App';
 import { startLiquid } from './liquid';
@@ -19,6 +20,7 @@ document.addEventListener('pointerdown', (event) => {
   button.classList.add('pressed');
 });
 
+if (isDemo) installDemo();
 startLiquid();
 
 const client = new QueryClient({

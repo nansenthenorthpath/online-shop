@@ -6,6 +6,7 @@ import { useLocation, useNavigate } from 'react-router';
 import { api } from '../../shared/api';
 import { Button, Checkbox, ErrorMessage, Icon, Tabs, TextField, usePageTitle } from '../../ui';
 import { type AuthValues, loginSchema, passwordRules, passwordScore, registerSchema } from './auth.schema';
+import { DEMO_ACCOUNTS, DEMO_PASSWORD, isDemo } from '../../demo';
 import { login } from './auth.api';
 
 const schemas = { login: loginSchema, register: registerSchema };
@@ -86,6 +87,18 @@ export function AuthPage() {
           <Button type="submit" variant="primary" size="lg" block loading={submit.isPending}>{mode === 'login' ? 'Log in' : 'Create account'}</Button>
         </form>
         <ErrorMessage error={submit.error} />
+        {isDemo && mode === 'login' && (
+          <div className="demo-accounts stack-sm" role="group" aria-label="Demo accounts">
+            <span className="small muted">Try a demo account</span>
+            <div className="chip-row wrap">
+              {DEMO_ACCOUNTS.map((a) => (
+                <button key={a.email} type="button" className="chip" onClick={() => { form.setValue('email', a.email, { shouldValidate: true }); form.setValue('password', DEMO_PASSWORD, { shouldValidate: true }); }}>
+                  {a.role}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <p className="auth-switch muted">
           {mode === 'login' ? 'New here?' : 'Already have an account?'}{' '}
           <button type="button" className="link-button" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); form.clearErrors(); form.setValue('confirmPassword', ''); submit.reset(); }}>

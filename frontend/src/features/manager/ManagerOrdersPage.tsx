@@ -138,7 +138,7 @@ export function ManagerOrdersPage() {
           <div className="card order-table">
             <div className="table-wrap">
               <table className="table table-hover">
-                <thead><tr><th>Order</th><th>Date</th><th>Buyer</th><th>Status</th><th className="num">Total</th><th className="num">Refunded</th></tr></thead>
+                <thead><tr><th>Order</th><th>Date</th><th>Buyer</th><th>Status</th><th className="num">Total</th><th className="num hide-md">Refunded</th></tr></thead>
                 <tbody>
                   {orders.data.items.map((o) => (
                     <tr key={o.id}>
@@ -147,7 +147,7 @@ export function ManagerOrdersPage() {
                       <td>{o.email}</td>
                       <td><StatusBadge status={o.status} /></td>
                       <td className="num">{money(o.total)}</td>
-                      <td className="num">{o.refundedAmount > 0 ? money(o.refundedAmount) : '—'}</td>
+                      <td className="num hide-md">{o.refundedAmount > 0 ? money(o.refundedAmount) : '—'}</td>
                     </tr>
                   ))}
                 </tbody>
