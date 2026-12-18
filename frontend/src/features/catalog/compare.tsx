@@ -4,7 +4,7 @@ import { Link } from 'react-router';
 import { api } from '../../shared/api';
 import { money } from '../../shared/format';
 import type { Product } from '../../shared/types';
-import { Badge, Button, Dialog, EmptyState, ErrorMessage, ProductImage, Skeleton, useToast } from '../../ui';
+import { Badge, Button, Dialog, Switch, EmptyState, ErrorMessage, ProductImage, Skeleton, useToast } from '../../ui';
 
 export const COMPARE_LIMIT = 4;
 const STORAGE = 'compare';
@@ -62,6 +62,7 @@ function priceRange(product: Product) {
 }
 
 function CompareTable({ ids, onRemove }: { ids: string[]; onRemove: (id: string) => void }) {
+  const [diffOnly, setDiffOnly] = useState(false);
   const results = useQueries({
     queries: ids.map((id) => ({ queryKey: ['product', id], queryFn: () => api<Product>(`/products/${id}`) })),
   });
@@ -74,52 +75,58 @@ function CompareTable({ ids, onRemove }: { ids: string[]; onRemove: (id: string)
   const keys = [...new Set(products.flatMap((p) => p.variants.flatMap((v) => Object.keys(v.attributes))))].sort();
   const values = (product: Product, key: string) => [...new Set(product.variants.flatMap((v) => (v.attributes[key] ? [v.attributes[key]] : [])))];
 
+  const stockOf = (p: Product) => p.variants.reduce((sum, v) => sum + v.stock, 0);
+  type Row = { id: string; label: string; keys: string[]; cell: (p: Product) => ReactNode; className?: string };
+  const rows: Row[] = [
+    { id: 'category', label: 'Category', keys: products.map((p) => p.category.name), cell: (p) => p.category.name },
+    { id: 'price', label: 'Price', keys: products.map(priceRange), cell: priceRange, className: 'price' },
+    { id: 'stock', label: 'Availability', keys: products.map((p) => String(stockOf(p) > 0)), cell: (p) => (stockOf(p) > 0 ? <Badge tone="success">In stock</Badge> : <Badge tone="danger">Out of stock</Badge>) },
+    { id: 'variants', label: 'Variants', keys: products.map((p) => String(p.variants.length)), cell: (p) => p.variants.length },
+    ...keys.map((key) => ({ id: `attr-${key}`, label: key, keys: products.map((p) => values(p, key).join(', ')), cell: (p: Product) => values(p, key).join(', ') || '—' })),
+    { id: 'details', label: 'Details', keys: products.map((p) => p.description), cell: (p) => p.description || '—', className: 'small muted' },
+  ];
+  const differs = (keys: string[]) => new Set(keys).size > 1;
+  const visible = diffOnly ? rows.filter((row) => differs(row.keys)) : rows;
+
   return (
-    <div className="table-wrap">
-      <table className="table compare-table">
-        <caption className="visually-hidden">Product comparison</caption>
-        <thead>
-          <tr>
-            <th scope="col"><span className="visually-hidden">Feature</span></th>
-            {products.map((p) => (
-              <th key={p.id} scope="col">
-                <ProductImage src={p.photoUrl} name={p.name} />
-                <div className="cell-title compare-name">{p.name}</div>
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          <tr><th scope="row">Category</th>{products.map((p) => <td key={p.id}>{p.category.name}</td>)}</tr>
-          <tr><th scope="row">Price</th>{products.map((p) => <td key={p.id} className="price">{priceRange(p)}</td>)}</tr>
-          <tr>
-            <th scope="row">Availability</th>
-            {products.map((p) => {
-              const stock = p.variants.reduce((sum, v) => sum + v.stock, 0);
-              return <td key={p.id}>{stock > 0 ? <Badge tone="success">In stock</Badge> : <Badge tone="danger">Out of stock</Badge>}</td>;
-            })}
-          </tr>
-          <tr><th scope="row">Variants</th>{products.map((p) => <td key={p.id}>{p.variants.length}</td>)}</tr>
-          {keys.map((key) => (
-            <tr key={key}>
-              <th scope="row">{key}</th>
-              {products.map((p) => <td key={p.id}>{values(p, key).join(', ') || '—'}</td>)}
+    <div className="stack">
+      <Switch label="Show differences only" hint={`${rows.filter((r) => differs(r.keys)).length} of ${rows.length} rows differ`} checked={diffOnly} onChange={(e) => setDiffOnly(e.target.checked)} />
+      <div className="table-wrap">
+        <table className="table compare-table">
+          <caption className="visually-hidden">Product comparison</caption>
+          <thead>
+            <tr>
+              <th scope="col"><span className="visually-hidden">Feature</span></th>
+              {products.map((p) => (
+                <th key={p.id} scope="col">
+                  <ProductImage src={p.photoUrl} name={p.name} />
+                  <div className="cell-title compare-name">{p.name}</div>
+                </th>
+              ))}
             </tr>
-          ))}
-          <tr><th scope="row">Details</th>{products.map((p) => <td key={p.id} className="small muted">{p.description || '—'}</td>)}</tr>
-          <tr>
-            <th scope="row"><span className="visually-hidden">Actions</span></th>
-            {products.map((p) => (
-              <td key={p.id}>
-                <div className="stack-sm">
-                  <Link className="btn btn-tinted btn-sm" to={`/products/${p.id}`}>View product</Link>
-                  <Button size="sm" variant="plain" onClick={() => onRemove(p.id)}>Remove</Button>
-                </div>
-              </td>
+          </thead>
+          <tbody>
+            {visible.map((row) => (
+              <tr key={row.id} data-diff={differs(row.keys) || undefined}>
+                <th scope="row">{row.label}</th>
+                {products.map((p) => <td key={p.id} className={row.className}>{row.cell(p)}</td>)}
+              </tr>
             ))}
-          </tr>
-        </tbody>
-      </table>
+            {diffOnly && visible.length === 0 && <tr><td colSpan={products.length + 1} className="muted">These products have identical specifications.</td></tr>}
+            <tr>
+              <th scope="row"><span className="visually-hidden">Actions</span></th>
+              {products.map((p) => (
+                <td key={p.id}>
+                  <div className="stack-sm">
+                    <Link className="btn btn-tinted btn-sm" to={`/products/${p.id}`}>View product</Link>
+                    <Button size="sm" variant="plain" onClick={() => onRemove(p.id)}>Remove</Button>
+                  </div>
+                </td>
+              ))}
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

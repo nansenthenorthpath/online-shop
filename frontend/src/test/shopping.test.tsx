@@ -160,3 +160,21 @@ describe('buyer account', () => {
     await waitFor(() => expect(screen.queryByText('Rynok Square 1')).toBeNull(), slow);
   }, 20_000);
 });
+
+describe('comparison', () => {
+  it('can hide the rows that are the same across products', async () => {
+    renderApp('/');
+    const buttons = await screen.findAllByRole('button', { name: /^Compare / }, slow);
+    fireEvent.click(buttons[0]);
+    fireEvent.click(buttons[1]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Compare' }));
+    const toggle = await screen.findByRole('switch', { name: /Show differences only/ }, slow);
+    const rowCount = () => screen.getAllByRole('row', { hidden: true }).length;
+    const all = rowCount();
+    expect(screen.getByRole('row', { name: /Variants/, hidden: true })).toBeTruthy();
+    fireEvent.click(toggle);
+    expect(rowCount()).toBeLessThanOrEqual(all);
+    expect(screen.getByRole('row', { name: /Price/, hidden: true })).toBeTruthy();
+    expect(screen.getAllByRole('row', { hidden: true }).every((row) => !row.querySelector('th[scope=row]') || row.getAttribute('data-diff') !== null || row.textContent === '' || row.querySelector('.btn'))).toBe(true);
+  });
+});

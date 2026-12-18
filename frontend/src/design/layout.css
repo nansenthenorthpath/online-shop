@@ -255,3 +255,5 @@ main.page:focus { outline: none; }
 .demo-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-3); padding: var(--space-1) var(--space-4); background: var(--accent-soft); color: var(--accent-text); font-size: var(--text-footnote); text-align: center; }
 .demo-bar .link-button { min-height: 2rem; padding: 0 var(--space-2); font-size: var(--text-footnote); }
 .demo-accounts { border-top: 1px solid var(--separator); padding-top: var(--space-4); }
+.compare-table tr[data-diff] > td { background: var(--accent-soft); }
+.compare-table tr[data-diff] > th[scope='row'] { color: var(--accent-text); font-weight: 600; }
