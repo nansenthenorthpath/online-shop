@@ -1,5 +1,6 @@
 import { plainToInstance } from 'class-transformer';
 import {
+  IsIn,
   IsInt,
   IsNotEmpty,
   IsString,
@@ -42,6 +43,9 @@ class EnvVariables {
 
   @IsUrl({ require_tld: false, protocols: ['http', 'https'] })
   PUBLIC_URL: string;
+
+  @IsIn(['true', 'false'])
+  JOBS_ENABLED: string;
 }
 
 export function validateEnvVariables(config: Record<string, unknown>) {

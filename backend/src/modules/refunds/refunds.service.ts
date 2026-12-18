@@ -5,7 +5,6 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import {
   PAYMENT_GATEWAY,
   type PaymentGateway,
@@ -15,8 +14,8 @@ import { PrismaService } from '../../infra/prisma/prisma.service';
 import { lockOrder, refundedUnits, releaseStock } from '../orders/order-state';
 import { calculateLineRefund } from './calculate-line-refund';
 import { CreateRefundDto, RefundItemDto } from './dto/create-refund.dto';
+import type { Tx } from '../../infra/prisma/tx';
 
-type Tx = Prisma.TransactionClient;
 type Order = NonNullable<Awaited<ReturnType<typeof lockOrder>>>;
 
 const invalid = (message: string) =>
@@ -118,8 +117,8 @@ export class RefundsService {
     );
   }
 
-  async execute(tx: Tx, refundId: string) {
-    const refund = await tx.refund.findUniqueOrThrow({
+  async process(refundId: string) {
+    const refund = await this.prisma.refund.findUniqueOrThrow({
       where: { id: refundId },
       include: { payment: true, order: true },
     });
@@ -127,7 +126,7 @@ export class RefundsService {
 
     const payment =
       refund.payment ??
-      (await tx.payment.findFirst({
+      (await this.prisma.payment.findFirst({
         where: {
           orderId: refund.orderId,
           status: 'SUCCEEDED',
@@ -143,12 +142,56 @@ export class RefundsService {
       amount: refund.amount,
       idempotencyKey: refund.id,
     });
-    const { count } = await tx.refund.updateMany({
-      where: { id: refundId, status: 'PENDING' },
-      data: { status: 'SUCCEEDED' },
+    await this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.refund.updateMany({
+        where: { id: refundId, status: 'PENDING' },
+        data: { status: 'SUCCEEDED' },
+      });
+      if (count === 1)
+        await enqueueMail(tx, 'REFUNDED', refund.order, refund.id);
     });
-    if (count === 0) return;
-    await enqueueMail(tx, 'REFUNDED', refund.order, `:${refundId}`);
+  }
+
+  async markFailed(tx: Tx, refundId: string) {
+    const found = await tx.refund.findUnique({
+      where: { id: refundId },
+      select: { orderId: true },
+    });
+    if (!found) return 'no refund to fail';
+    const order = await lockOrder(tx, found.orderId);
+
+    const failed = await tx.refund.updateMany({
+      where: { id: refundId, status: { not: 'FAILED' } },
+      data: { status: 'FAILED' },
+    });
+    if (failed.count === 0) return 'no refund to fail';
+
+    const refund = await tx.refund.findUniqueOrThrow({
+      where: { id: refundId },
+    });
+    if (!refund.paymentId) {
+      const previous =
+        order?.status === 'REFUNDED'
+          ? await tx.orderEvent.findFirst({
+              where: {
+                orderId: refund.orderId,
+                status: { in: ['PAID', 'SHIPPED', 'DELIVERED'] },
+              },
+              orderBy: { createdAt: 'desc' },
+            })
+          : null;
+      await tx.order.update({
+        where: { id: refund.orderId },
+        data: {
+          refundedAmount: { decrement: refund.amount },
+          ...(previous && {
+            status: previous.status,
+            events: { create: { status: previous.status } },
+          }),
+        },
+      });
+    }
+    return 'refund failed';
   }
 
   private async price(
@@ -156,20 +199,12 @@ export class RefundsService {
     order: Pick<Order, 'id' | 'items'>,
     items: RefundItemDto[],
   ) {
-    const previous = await tx.refundItem.groupBy({
-      by: ['orderItemId'],
-      where: { refund: { orderId: order.id, status: { not: 'FAILED' } } },
-      _sum: { quantity: true },
-    });
-    const refunded = new Map(
-      previous.map((row) => [row.orderItemId, row._sum.quantity ?? 0]),
-    );
     const units = await refundedUnits(tx, order.id);
 
     return items.map((item) => {
       const line = order.items.find((l) => l.id === item.orderItemId);
       if (!line) throw invalid('Item does not belong to this order');
-      const refundedQuantity = refunded.get(line.id) ?? 0;
+      const refundedQuantity = units.get(line.id)?.refunded ?? 0;
       if (refundedQuantity + item.quantity > line.quantity) {
         throw new ConflictException({
           code: 'REFUND_EXCEEDS_PAID',

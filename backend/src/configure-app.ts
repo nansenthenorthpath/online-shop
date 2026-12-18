@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { NoNullBytesPipe } from './shared/validation/no-null-bytes.pipe';
 import { HttpExceptionFilter } from './shared/filters/http-exception.filter';
 
 function flatten(errors: ValidationError[], parent = ''): object[] {
@@ -22,6 +23,7 @@ export function configureApp(app: INestApplication) {
   (app as NestExpressApplication).set('query parser', 'extended');
 
   app.useGlobalPipes(
+    new NoNullBytesPipe(),
     new ValidationPipe({
       whitelist: true,
       transform: true,

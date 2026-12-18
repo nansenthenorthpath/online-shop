@@ -26,7 +26,6 @@ export class ReportsService {
         SELECT (r.created_at AT TIME ZONE 'UTC')::date AS day,
                sum(r.amount)::float8 AS refunds
         FROM refunds r
-        LEFT JOIN payments p ON p.id = r.payment_id
         WHERE r.status <> 'FAILED' AND r.payment_id IS NULL
           AND r.created_at >= ${from} AND r.created_at < ${to}
         GROUP BY 1
@@ -105,10 +104,11 @@ export class ReportsService {
       SELECT c.code,
              count(o.id)::int AS uses,
              coalesce(sum(o.discount), 0)::float8 AS discounts,
-             coalesce(sum(o.total), 0)::float8 AS revenue
+             coalesce(sum(o.total - o.refunded_amount), 0)::float8 AS revenue
       FROM promocodes c
       LEFT JOIN orders o ON o.promocode_id = c.id
         AND o.paid_at >= ${from} AND o.paid_at < ${to}
+        AND o.status <> 'CANCELLED'
       GROUP BY c.id, c.code
       ORDER BY uses DESC, c.code
     `;

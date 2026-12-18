@@ -13,8 +13,9 @@ import { Semaphore } from '../../shared/concurrency/semaphore';
 import { PromocodesService } from '../promocodes/promocodes.service';
 import { calculateTotals } from './calculate-totals';
 import { CheckoutDto, DELIVERY_COSTS } from './dto/checkout.dto';
-
-type Tx = Prisma.TransactionClient;
+import { consumePromocode } from '../promocodes/promocode-usage';
+import { takeStock } from './order-state';
+import type { Tx } from '../../infra/prisma/tx';
 
 const conflict = (code: string, message: string, details?: unknown) =>
   new ConflictException({ code, message, details });
@@ -87,33 +88,24 @@ export class CheckoutService {
     if (cart.userId && cart.userId !== user?.id) throw new ForbiddenException();
     if (cart.items.length === 0) throw conflict('CART_EMPTY', 'Cart is empty');
 
-    const lines: {
-      variantId: string;
-      quantity: number;
-      price: number;
-      categoryId: string;
-    }[] = [];
-    for (const item of cart.items) {
-      const rows = await tx.$queryRaw<{ price: number }[]>`
-        UPDATE variants SET stock = stock - ${item.quantity}
-        WHERE id = ${item.variantId}::uuid AND stock >= ${item.quantity}
-        RETURNING price
-      `;
-      if (rows.length === 0) throw this.outOfStock(item.variantId);
-      if (rows[0].price !== item.priceWhenAdded) {
+    const stock = await takeStock(tx, cart.items);
+    if (!stock.taken) throw this.outOfStock(stock.variantId);
+    const lines = cart.items.map((item) => {
+      const price = stock.prices.get(item.variantId)!;
+      if (price !== item.priceWhenAdded) {
         throw conflict('PRICE_CHANGED', 'The price has changed', {
           variantId: item.variantId,
           oldPrice: item.priceWhenAdded,
-          newPrice: rows[0].price,
+          newPrice: price,
         });
       }
-      lines.push({
+      return {
         variantId: item.variantId,
         quantity: item.quantity,
-        price: rows[0].price,
+        price,
         categoryId: item.variant.product.categoryId,
-      });
-    }
+      };
+    });
 
     let discount = 0;
     let lineDiscounts = lines.map(() => 0);
@@ -129,7 +121,23 @@ export class CheckoutService {
           lineTotal: line.price * line.quantity,
         })),
       ));
-      await this.consumePromocode(tx, promocode, user?.email ?? email);
+      const used = await consumePromocode(
+        tx,
+        promocode.id,
+        user?.email ?? email,
+      );
+      if (used === 'total limit') {
+        throw conflict(
+          'PROMOCODE_LIMIT_REACHED',
+          'Promocode usage limit is reached',
+        );
+      }
+      if (used === 'customer limit') {
+        throw conflict(
+          'PROMOCODE_CUSTOMER_LIMIT_REACHED',
+          'You have already used this promocode',
+        );
+      }
     }
 
     const totals = calculateTotals({
@@ -169,36 +177,6 @@ export class CheckoutService {
     await enqueueMail(tx, 'ORDER_CREATED', { id: order.id, email });
     await tx.cart.delete({ where: { id: cart.id } });
     return order;
-  }
-
-  private async consumePromocode(
-    tx: Tx,
-    promocode: { id: string; perCustomerLimit: number },
-    email: string,
-  ) {
-    const total = await tx.$executeRaw`
-      UPDATE promocodes SET used_count = used_count + 1
-      WHERE id = ${promocode.id}::uuid AND used_count < total_limit
-    `;
-    if (total === 0) {
-      throw conflict(
-        'PROMOCODE_LIMIT_REACHED',
-        'Promocode usage limit is reached',
-      );
-    }
-
-    const own = await tx.$executeRaw`
-      INSERT INTO promocode_usages AS u (promocode_id, email, used_count, max_uses)
-      VALUES (${promocode.id}::uuid, ${email}, 1, ${promocode.perCustomerLimit})
-      ON CONFLICT (promocode_id, email)
-      DO UPDATE SET used_count = u.used_count + 1 WHERE u.used_count < u.max_uses
-    `;
-    if (own === 0) {
-      throw conflict(
-        'PROMOCODE_CUSTOMER_LIMIT_REACHED',
-        'You have already used this promocode',
-      );
-    }
   }
 
   private async findByKey(key: string, email: string) {

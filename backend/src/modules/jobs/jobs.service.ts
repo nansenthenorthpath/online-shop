@@ -1,6 +1,16 @@
+import { mapLimit } from '../../shared/concurrency/map-limit';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { withTimeout } from '../../shared/concurrency/with-timeout';
+import {
+  TimeoutError,
+  withTimeout,
+} from '../../shared/concurrency/with-timeout';
+import {
+  backoffSeconds,
+  isPermanentFailure,
+  LEASE_SECONDS,
+  MAX_ATTEMPTS,
+} from '../../infra/outbox/delivery-policy';
 import { MAILER, type Mailer } from '../../infra/mail/mailer';
 import type { OutboxJob } from '../../infra/outbox/outbox';
 import {
@@ -9,14 +19,18 @@ import {
 } from '../../infra/payments/payment-gateway';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { enqueueMail } from '../../infra/outbox/outbox';
-import {
-  lockOrder,
-  releasePromocode,
-  releaseStock,
-} from '../orders/order-state';
+import { lockOrder, releaseStock } from '../orders/order-state';
+import { releasePromocode } from '../promocodes/promocode-usage';
 import { PaymentsService } from '../payments/payments.service';
 import { RefundsService } from '../refunds/refunds.service';
 import type { Jobs } from '../../infra/jobs/jobs';
+
+const RECONCILE_BATCH = 100;
+const RECONCILE_PARALLEL = 8;
+const YOUNG_RECHECK_SECONDS = 30;
+const OLD_RECHECK_SECONDS = 8 * 60;
+
+type Claimed = { id: string; attempts: number } & OutboxJob;
 
 @Injectable()
 export class JobsService implements Jobs {
@@ -43,43 +57,60 @@ export class JobsService implements Jobs {
     `;
 
     for (const { id } of overdue) {
-      await this.prisma.$transaction(async (tx) => {
-        const order = await lockOrder(tx, id);
-        if (order?.status !== 'PENDING_PAYMENT') return;
-
-        await releaseStock(tx, order.items);
-        await releasePromocode(tx, order);
-        await tx.order.update({
-          where: { id },
-          data: {
-            status: 'EXPIRED',
-            events: { create: { status: 'EXPIRED' } },
-          },
-        });
-        await enqueueMail(tx, 'ORDER_EXPIRED', order);
-      });
+      try {
+        await this.expireOrder(id);
+      } catch (error) {
+        this.logger.error(`Expiring order ${id} failed: ${String(error)}`);
+      }
     }
   }
 
-  async reconcilePayments() {
-    const pending = await this.prisma.payment.findMany({
-      where: {
-        status: 'PENDING',
-        providerId: { not: null },
-        createdAt: { gt: new Date(Date.now() - 48 * 60 * 60 * 1000) },
-      },
-      select: { providerId: true },
-    });
+  private expireOrder(id: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const order = await lockOrder(tx, id);
+      if (order?.status !== 'PENDING_PAYMENT') return;
 
-    for (const { providerId } of pending) {
+      await releaseStock(tx, order.items);
+      await releasePromocode(tx, order);
+      await tx.order.update({
+        where: { id },
+        data: {
+          status: 'EXPIRED',
+          events: { create: { status: 'EXPIRED' } },
+        },
+      });
+      await enqueueMail(tx, 'ORDER_EXPIRED', order);
+    });
+  }
+
+  async reconcilePayments() {
+    const batch = await this.prisma.$queryRaw<{ provider_id: string }[]>`
+      UPDATE payments
+      SET next_check_at = now() + CASE
+            WHEN created_at > now() - interval '30 minutes'
+              THEN make_interval(secs => ${YOUNG_RECHECK_SECONDS})
+            ELSE make_interval(secs => ${OLD_RECHECK_SECONDS})
+          END
+      WHERE id IN (
+        SELECT id FROM payments
+        WHERE status = 'PENDING' AND provider_id IS NOT NULL
+          AND created_at > now() - interval '48 hours'
+          AND next_check_at <= now()
+        ORDER BY created_at DESC
+        LIMIT ${RECONCILE_BATCH}
+        FOR UPDATE SKIP LOCKED
+      )
+      RETURNING provider_id
+    `;
+
+    await mapLimit(batch, RECONCILE_PARALLEL, async ({ provider_id: id }) => {
       try {
-        const status = await this.gateway.getPaymentStatus(providerId!);
-        if (status !== 'PENDING')
-          await this.payments.apply(providerId!, status);
+        const status = await this.gateway.getPaymentStatus(id);
+        if (status !== 'PENDING') await this.payments.apply(id, status);
       } catch (error) {
-        this.logger.warn(`Reconciling ${providerId} failed: ${String(error)}`);
+        this.logger.warn(`Reconciling ${id} failed: ${String(error)}`);
       }
-    }
+    });
   }
 
   drain() {
@@ -87,62 +118,84 @@ export class JobsService implements Jobs {
   }
 
   async relay(ignoreBackoff = false) {
-    const failed: string[] = [];
+    const skip: string[] = [];
     for (;;) {
-      let claimed: string | undefined;
-      const step = this.prisma.$transaction(
-        async (tx) => {
-          const [message] = await tx.$queryRaw<
-            ({ id: string; attempts: number } & OutboxJob)[]
-          >`
-            SELECT id, attempts, type, payload FROM outbox_messages
-            WHERE status = 'PENDING'
-              AND (${ignoreBackoff} OR next_attempt_at <= now())
-              AND NOT (id = ANY(${failed}::uuid[]))
-            ORDER BY (type = 'refund') DESC, created_at
-            LIMIT 1
-            FOR UPDATE SKIP LOCKED
-          `;
-          if (!message) return false;
-          claimed = message.id;
-
-          await tx.$executeRaw`SAVEPOINT outbox_job`;
-          try {
-            if (message.type === 'mail') {
-              await withTimeout(
-                this.mailer.send(message.payload),
-                this.mailTimeoutMs,
-              );
-            } else await this.refunds.execute(tx, message.payload.refundId);
-          } catch (error) {
-            await tx.$executeRaw`ROLLBACK TO SAVEPOINT outbox_job`;
-            this.logger.warn(`Outbox ${message.id} failed: ${String(error)}`);
-            failed.push(message.id);
-            const delay = Math.min(2 ** message.attempts * 10, 3600);
-            await tx.$executeRaw`
-              UPDATE outbox_messages
-              SET attempts = attempts + 1,
-                  next_attempt_at = now() + make_interval(secs => ${delay})
-              WHERE id = ${message.id}::uuid
-            `;
-            return true;
-          }
-
-          await tx.outboxMessage.update({
-            where: { id: message.id },
-            data: { status: 'DONE' },
-          });
-          return true;
-        },
-        { timeout: 30_000 },
-      );
-      const more = await step.catch((error: unknown) => {
-        if (!claimed) throw error;
-        this.logger.warn(`Outbox ${claimed} failed: ${String(error)}`);
-        failed.push(claimed);
-        return true;
-      });
-      if (!more) return;
+      const message = await this.claim(ignoreBackoff, skip);
+      if (!message) return;
+      skip.push(message.id);
+      await this.deliver(message);
     }
+  }
+
+  private async claim(ignoreBackoff: boolean, skip: string[]) {
+    const [message] = await this.prisma.$queryRaw<Claimed[]>`
+      UPDATE outbox_messages
+      SET status = 'PROCESSING',
+          attempts = attempts + 1,
+          locked_until = now() + make_interval(secs => ${LEASE_SECONDS})
+      WHERE id = (
+        SELECT id FROM outbox_messages
+        WHERE ((status = 'PENDING' AND (${ignoreBackoff} OR next_attempt_at <= now()))
+               OR (status = 'PROCESSING' AND locked_until < now()))
+          AND NOT (id = ANY(${skip}::uuid[]))
+        ORDER BY (type = 'refund') DESC, created_at
+        LIMIT 1
+        FOR UPDATE SKIP LOCKED
+      )
+      RETURNING id, attempts, type, payload
+    `;
+    return message;
+  }
+
+  private async deliver(message: Claimed) {
+    try {
+      if (message.type === 'mail') {
+        await withTimeout(
+          this.mailer.send(message.payload),
+          this.mailTimeoutMs,
+        );
+      } else {
+        await this.refunds.process(message.payload.refundId);
+      }
+    } catch (error) {
+      await this.fail(message, error);
+      return;
+    }
+    await this.prisma.$executeRaw`
+      UPDATE outbox_messages
+      SET status = 'DONE', locked_until = NULL
+      WHERE id = ${message.id}::uuid AND status = 'PROCESSING' AND attempts = ${message.attempts}
+    `;
+  }
+
+  private async fail(message: Claimed, error: unknown) {
+    this.logger.warn(`Outbox ${message.id} failed: ${String(error)}`);
+    if (error instanceof TimeoutError && message.type === 'mail') return;
+
+    if (isPermanentFailure(error) || message.attempts >= MAX_ATTEMPTS) {
+      await this.deadLetter(message, error);
+      return;
+    }
+    await this.prisma.$executeRaw`
+      UPDATE outbox_messages
+      SET status = 'PENDING', locked_until = NULL,
+          last_error = ${String(error).slice(0, 500)},
+          next_attempt_at = now() + make_interval(secs => ${backoffSeconds(message.attempts)})
+      WHERE id = ${message.id}::uuid AND status = 'PROCESSING' AND attempts = ${message.attempts}
+    `;
+  }
+
+  private async deadLetter(message: Claimed, error: unknown) {
+    this.logger.error(`Outbox ${message.id} gave up: ${String(error)}`);
+    await this.prisma.$transaction(async (tx) => {
+      const given = await tx.$executeRaw`
+        UPDATE outbox_messages
+        SET status = 'FAILED', locked_until = NULL, last_error = ${String(error).slice(0, 500)}
+        WHERE id = ${message.id}::uuid AND status = 'PROCESSING' AND attempts = ${message.attempts}
+      `;
+      if (given === 1 && message.type === 'refund') {
+        await this.refunds.markFailed(tx, message.payload.refundId);
+      }
+    });
   }
 }

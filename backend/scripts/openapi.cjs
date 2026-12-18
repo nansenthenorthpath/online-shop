@@ -8,6 +8,7 @@ Object.assign(process.env, {
   SMTP_URL: 'smtp://localhost',
   MAIL_FROM: 'unused',
   PUBLIC_URL: 'http://localhost',
+  JOBS_ENABLED: 'false',
 });
 
 const { NestFactory } = require('@nestjs/core');

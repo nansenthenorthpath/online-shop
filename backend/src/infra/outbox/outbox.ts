@@ -1,10 +1,8 @@
-import { Prisma } from '@prisma/client';
-import type { MailType } from '../mail/mailer';
-
-type Tx = Prisma.TransactionClient;
+import type { MailJob, MailType } from '../mail/mailer';
+import type { Tx } from '../prisma/tx';
 
 export type OutboxJob =
-  | { type: 'mail'; payload: { type: MailType; to: string; orderId: string } }
+  | { type: 'mail'; payload: MailJob }
   | { type: 'refund'; payload: { refundId: string } };
 
 async function enqueue(tx: Tx, dedupeKey: string, job: OutboxJob) {
@@ -18,12 +16,21 @@ export function enqueueMail(
   tx: Tx,
   type: MailType,
   order: { id: string; email: string },
-  suffix = '',
+  refundId?: string,
 ) {
-  return enqueue(tx, `mail:${type}:${order.id}${suffix}`, {
-    type: 'mail',
-    payload: { type, to: order.email, orderId: order.id },
-  });
+  return enqueue(
+    tx,
+    `mail:${type}:${order.id}${refundId ? `:${refundId}` : ''}`,
+    {
+      type: 'mail',
+      payload: {
+        type,
+        to: order.email,
+        orderId: order.id,
+        ...(refundId && { refundId }),
+      },
+    },
+  );
 }
 
 export function enqueueRefund(tx: Tx, refundId: string) {

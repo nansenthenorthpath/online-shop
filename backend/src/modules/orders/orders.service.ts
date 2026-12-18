@@ -3,8 +3,9 @@ import { OrderStatus, Prisma } from '@prisma/client';
 import { enqueueMail } from '../../infra/outbox/outbox';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import type { AuthUser } from '../../shared/auth/auth.types';
+import { buyerAccess } from '../../shared/auth/order-access';
 import { ManagerOrdersQueryDto, PageQueryDto } from './dto/orders-query.dto';
-import { cancelOrder, invalidTransition } from './order-state';
+import { cancelOrder, invalidTransition, tallyUnits } from './order-state';
 
 const details = {
   id: true,
@@ -67,7 +68,7 @@ export class OrdersService {
 
   async findForBuyer(id: string, token?: string, user?: AuthUser) {
     const order = await this.prisma.order.findFirst({
-      where: { id, OR: this.buyer(token, user) },
+      where: { id, OR: buyerAccess(token, user) },
       select: details,
     });
     if (!order) throw new NotFoundException('Order not found');
@@ -119,12 +120,8 @@ export class OrdersService {
       ...order,
       items: order.items.map(({ refundItems, ...item }) => ({
         ...item,
-        refundedQuantity: refundItems
-          .filter((r) => r.refund.status !== 'FAILED')
-          .reduce((sum, r) => sum + r.quantity, 0),
-        restockedQuantity: refundItems
-          .filter((r) => r.restock)
-          .reduce((sum, r) => sum + r.quantity, 0),
+        refundedQuantity: tallyUnits(refundItems).refunded,
+        restockedQuantity: tallyUnits(refundItems).restocked,
       })),
     };
   }
@@ -147,13 +144,6 @@ export class OrdersService {
     });
 
     return this.findOne(id);
-  }
-
-  private buyer(token?: string, user?: AuthUser): Prisma.OrderWhereInput[] {
-    const ways: Prisma.OrderWhereInput[] = [];
-    if (typeof token === 'string' && token) ways.push({ accessToken: token });
-    if (user) ways.push({ userId: user.id });
-    return ways;
   }
 
   private async list(where: Prisma.OrderWhereInput, query: PageQueryDto) {

@@ -96,6 +96,61 @@ export const db = {
         [orderId],
       ),
     ),
+  paymentsCount: async (orderId: string) =>
+    Number(
+      await scalar(`select count(*) as v from payments where order_id = $1`, [
+        orderId,
+      ]),
+    ),
+  idleInTransactionCount: async () =>
+    Number(
+      await scalar(
+        `select count(*) as v from pg_stat_activity
+         where datname = current_database() and pid <> pg_backend_pid()
+           and state like 'idle in transaction%'`,
+      ),
+    ),
+  async outbox(type: 'mail' | 'refund') {
+    const { rows } = await pool.query<{
+      id: string;
+      status: string;
+      attempts: number;
+      last_error: string | null;
+      payload: Record<string, string>;
+    }>(
+      `select id, status, attempts, last_error, payload from outbox_messages
+       where type = $1 order by created_at`,
+      [type],
+    );
+    return rows;
+  },
+  async setOutboxAttempts(attempts: number) {
+    await pool.query(`update outbox_messages set attempts = $1`, [attempts]);
+  },
+  async expireLeases() {
+    await pool.query(
+      `update outbox_messages set locked_until = now() - interval '1 second'
+       where status = 'PROCESSING'`,
+    );
+  },
+  async makePaymentsOld(minutes: number) {
+    await pool.query(
+      `update payments set created_at = now() - make_interval(mins => $1)`,
+      [minutes],
+    );
+  },
+  async nextCheckInSeconds() {
+    return Number(
+      await scalar(
+        `select max(extract(epoch from next_check_at - now())) as v from payments`,
+      ),
+    );
+  },
+  async makePaymentsDue() {
+    await pool.query(
+      `update payments set next_check_at = now() - interval '1 second'`,
+    );
+  },
   usersCount: async () =>
     Number(await scalar(`select count(*) as v from users`)),
   webhookLogCount: async () =>

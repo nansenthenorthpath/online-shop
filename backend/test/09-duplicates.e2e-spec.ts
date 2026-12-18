@@ -50,7 +50,11 @@ describe('09 duplicate orders and payments', () => {
     const orderId = await t.api.placeOrder(variantId);
     const results = await Promise.all(
       [1, 2].map(() =>
-        t.api.request('POST', `/orders/${orderId}/payments`, { body: {} }),
+        t.api.request(
+          'POST',
+          `/orders/${orderId}/payments?token=${t.api.tokenOf(orderId)}`,
+          { body: {} },
+        ),
       ),
     );
 

@@ -1,8 +1,8 @@
 import { ConflictException } from '@nestjs/common';
-import { OrderStatus, Prisma } from '@prisma/client';
+import { OrderStatus } from '@prisma/client';
 import { enqueueMail, enqueueRefund } from '../../infra/outbox/outbox';
-
-type Tx = Prisma.TransactionClient;
+import { releasePromocode } from '../promocodes/promocode-usage';
+import type { Tx } from '../../infra/prisma/tx';
 
 export const invalidTransition = (to: OrderStatus) =>
   new ConflictException({
@@ -15,22 +15,35 @@ export async function lockOrder(tx: Tx, id: string) {
   return tx.order.findUnique({ where: { id }, include: { items: true } });
 }
 
-export async function reserveStock(
+type StockLine = { variantId: string; quantity: number };
+
+export async function takeStock(
   tx: Tx,
-  items: { variantId: string; quantity: number }[],
-): Promise<boolean> {
-  await tx.$executeRaw`SAVEPOINT reserve_stock`;
+  items: StockLine[],
+): Promise<
+  | { taken: true; prices: Map<string, number> }
+  | { taken: false; variantId: string }
+> {
+  const prices = new Map<string, number>();
   for (const item of sorted(items)) {
-    const updated = await tx.$executeRaw`
+    const rows = await tx.$queryRaw<{ price: number }[]>`
       UPDATE variants SET stock = stock - ${item.quantity}
       WHERE id = ${item.variantId}::uuid AND stock >= ${item.quantity}
+      RETURNING price
     `;
-    if (updated === 0) {
-      await tx.$executeRaw`ROLLBACK TO SAVEPOINT reserve_stock`;
-      return false;
-    }
+    if (rows.length === 0) return { taken: false, variantId: item.variantId };
+    prices.set(item.variantId, rows[0].price);
   }
-  return true;
+  return { taken: true, prices };
+}
+
+export async function reserveStock(tx: Tx, items: StockLine[]) {
+  await tx.$executeRaw`SAVEPOINT reserve_stock`;
+  const result = await takeStock(tx, items);
+  if (!result.taken) {
+    await tx.$executeRaw`ROLLBACK TO SAVEPOINT reserve_stock`;
+  }
+  return result.taken;
 }
 
 export async function releaseStock(
@@ -45,48 +58,39 @@ export async function releaseStock(
   }
 }
 
+type RefundedItem = {
+  quantity: number;
+  restock: boolean;
+  refund: { status: string };
+};
+
+export function tallyUnits(items: RefundedItem[]) {
+  const tally = { refunded: 0, restocked: 0, kept: 0 };
+  for (const item of items) {
+    if (item.restock) tally.restocked += item.quantity;
+    if (item.refund.status === 'FAILED') continue;
+    tally.refunded += item.quantity;
+    if (!item.restock) tally.kept += item.quantity;
+  }
+  return tally;
+}
+
 export async function refundedUnits(tx: Tx, orderId: string) {
   const items = await tx.refundItem.findMany({
     where: { orderItem: { orderId } },
     include: { refund: { select: { status: true } } },
   });
 
-  const units = new Map<string, { restocked: number; kept: number }>();
+  const byLine = new Map<string, RefundedItem[]>();
   for (const item of items) {
-    const line = units.get(item.orderItemId) ?? { restocked: 0, kept: 0 };
-    if (item.restock) line.restocked += item.quantity;
-    else if (item.refund.status !== 'FAILED') line.kept += item.quantity;
-    units.set(item.orderItemId, line);
+    byLine.set(item.orderItemId, [
+      ...(byLine.get(item.orderItemId) ?? []),
+      item,
+    ]);
   }
-  return units;
-}
-
-export async function promocodeCustomer(
-  tx: Tx,
-  order: { userId: string | null; email: string },
-) {
-  if (!order.userId) return order.email;
-  const user = await tx.user.findUniqueOrThrow({
-    where: { id: order.userId },
-    select: { email: true },
-  });
-  return user.email;
-}
-
-export async function releasePromocode(
-  tx: Tx,
-  order: { promocodeId: string | null; userId: string | null; email: string },
-) {
-  if (!order.promocodeId) return;
-  const customer = await promocodeCustomer(tx, order);
-  await tx.$executeRaw`
-    UPDATE promocodes SET used_count = used_count - 1
-    WHERE id = ${order.promocodeId}::uuid AND used_count > 0
-  `;
-  await tx.$executeRaw`
-    UPDATE promocode_usages SET used_count = used_count - 1
-    WHERE promocode_id = ${order.promocodeId}::uuid AND email = ${customer} AND used_count > 0
-  `;
+  return new Map(
+    [...byLine].map(([lineId, lines]) => [lineId, tallyUnits(lines)]),
+  );
 }
 
 export async function cancelOrder(tx: Tx, id: string, allowed: OrderStatus[]) {

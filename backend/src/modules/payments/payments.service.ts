@@ -12,13 +12,13 @@ import {
 } from '../../infra/payments/payment-gateway';
 import { enqueueMail, enqueueRefund } from '../../infra/outbox/outbox';
 import { PrismaService } from '../../infra/prisma/prisma.service';
-import {
-  lockOrder,
-  promocodeCustomer,
-  reserveStock,
-} from '../orders/order-state';
+import type { AuthUser } from '../../shared/auth/auth.types';
+import { reclaimPromocode } from '../promocodes/promocode-usage';
+import { claimWebhookEvent } from './webhook-dedupe';
+import { buyerAccess } from '../../shared/auth/order-access';
+import { lockOrder, reserveStock } from '../orders/order-state';
+import type { Tx } from '../../infra/prisma/tx';
 
-type Tx = Prisma.TransactionClient;
 type Outcome = 'SUCCEEDED' | 'FAILED';
 type Order = NonNullable<Awaited<ReturnType<typeof lockOrder>>>;
 
@@ -29,7 +29,17 @@ export class PaymentsService {
     @Inject(PAYMENT_GATEWAY) private readonly gateway: PaymentGateway,
   ) {}
 
-  async start(orderId: string, requestKey: string) {
+  async start(
+    orderId: string,
+    requestKey: string,
+    buyer: { token?: string; user?: AuthUser },
+  ) {
+    const allowed = await this.prisma.order.findFirst({
+      where: { id: orderId, OR: buyerAccess(buyer.token, buyer.user) },
+      select: { id: true },
+    });
+    if (!allowed) throw new NotFoundException('Order not found');
+
     const payment = await this.findOrCreate(
       orderId,
       `${orderId}:${requestKey}`,
@@ -60,12 +70,8 @@ export class PaymentsService {
 
   async apply(providerId: string, outcome: Outcome, eventId?: string) {
     return this.prisma.$transaction(async (tx) => {
-      if (eventId) {
-        const fresh = await tx.processedWebhookEvent.createMany({
-          data: [{ eventId }],
-          skipDuplicates: true,
-        });
-        if (fresh.count === 0) return 'duplicate';
+      if (eventId && !(await claimWebhookEvent(tx, eventId))) {
+        return 'duplicate';
       }
 
       const found = await tx.payment.findUnique({ where: { providerId } });
@@ -125,7 +131,7 @@ export class PaymentsService {
       return 'paid';
     }
     if (order.status === 'EXPIRED' && (await reserveStock(tx, order.items))) {
-      await this.reclaimPromocode(tx, order);
+      await reclaimPromocode(tx, order);
       await this.markPaid(tx, order);
       return 'paid after expiry';
     }
@@ -150,23 +156,6 @@ export class PaymentsService {
       },
     });
     await enqueueMail(tx, 'PAYMENT_RECEIVED', order);
-  }
-
-  private async reclaimPromocode(tx: Tx, order: Order) {
-    if (!order.promocodeId) return;
-    const customer = await promocodeCustomer(tx, order);
-    await tx.$executeRaw`SAVEPOINT reclaim_promocode`;
-    const total = await tx.$executeRaw`
-      UPDATE promocodes SET used_count = used_count + 1
-      WHERE id = ${order.promocodeId}::uuid AND used_count < total_limit
-    `;
-    const own = await tx.$executeRaw`
-      UPDATE promocode_usages SET used_count = used_count + 1
-      WHERE promocode_id = ${order.promocodeId}::uuid AND email = ${customer} AND used_count < max_uses
-    `;
-    if (total === 0 || own === 0) {
-      await tx.$executeRaw`ROLLBACK TO SAVEPOINT reclaim_promocode`;
-    }
   }
 
   private async refundInFull(tx: Tx, payment: Payment, reason: string) {

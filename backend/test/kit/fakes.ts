@@ -6,6 +6,10 @@ import {
 
 export class FakeGateway implements PaymentGateway {
   down = false;
+  statusDelayMs = 0;
+  statusChecks = 0;
+  statusChecksInFlight = 0;
+  maxStatusChecksInFlight = 0;
   statuses = new Map<string, ProviderPaymentStatus>();
   refunds = new Map<string, { providerId: string; amount: number }>();
   private payments = new Map<string, string>();
@@ -32,9 +36,18 @@ export class FakeGateway implements PaymentGateway {
     });
   }
 
-  getPaymentStatus(providerId: string) {
+  async getPaymentStatus(providerId: string) {
     this.assertUp();
-    return Promise.resolve(this.statuses.get(providerId) ?? 'PENDING');
+    this.statusChecks++;
+    this.statusChecksInFlight++;
+    this.maxStatusChecksInFlight = Math.max(
+      this.maxStatusChecksInFlight,
+      this.statusChecksInFlight,
+    );
+    if (this.statusDelayMs)
+      await new Promise((resolve) => setTimeout(resolve, this.statusDelayMs));
+    this.statusChecksInFlight--;
+    return this.statuses.get(providerId) ?? 'PENDING';
   }
 
   createRefund(input: {
