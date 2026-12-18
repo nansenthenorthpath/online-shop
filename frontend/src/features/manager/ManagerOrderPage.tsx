@@ -1,13 +1,13 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
-import { FieldError, money as moneyField, required } from '../../shared/form';
-import { useParams } from 'react-router';
+import { money as moneyField, required } from '../../shared/form';
+import { Link, useParams } from 'react-router';
 import { api } from '../../shared/api';
 import { money } from '../../shared/format';
-import { ErrorMessage } from '../../shared/ui';
+import { Button, Checkbox, Icon, ConfirmDialog, Drawer, ErrorMessage, ErrorState, LoadingBlock, PageHeader, Quantity, StatusBadge, TextField, useToast } from '../../ui';
 import type { ManagerOrder, RefundQuote } from '../../shared/types';
 import { OrderDetails } from '../orders/OrderDetails';
 
@@ -31,6 +31,7 @@ const schema = z
   });
 
 function RefundForm({ order, onDone }: { order: ManagerOrder; onDone: () => void }) {
+  const toast = useToast();
   const key = useRef<string>(crypto.randomUUID());
   const empty = () => ({
     mode: 'amount' as 'amount' | 'items',
@@ -49,6 +50,7 @@ function RefundForm({ order, onDone }: { order: ManagerOrder; onDone: () => void
     onSuccess: () => {
       key.current = crypto.randomUUID();
       form.reset({ ...empty(), mode: form.getValues('mode') });
+      toast({ title: 'Refund created', tone: 'success' });
       onDone();
     },
   });
@@ -82,44 +84,58 @@ function RefundForm({ order, onDone }: { order: ManagerOrder; onDone: () => void
   });
 
   return (
-    <form className="form" noValidate onSubmit={form.handleSubmit((body) => refund.mutate(body))}>
-      <h2>Refund</h2>
-      <div>Available to refund: {money(order.total - order.refundedAmount)}</div>
-      <label>Refund by
-        <select {...form.register('mode')}>
-          <option value="amount">Amount</option>
-          <option value="items">Items</option>
-        </select>
-      </label>
+    <form className="stack" noValidate onSubmit={form.handleSubmit((body) => refund.mutate(body))}>
+      <dl className="kv"><dt>Available to refund</dt><dd className="strong">{money(order.total - order.refundedAmount)}</dd></dl>
+      <div className="segmented" role="group" aria-label="Refund by">
+        <button type="button" aria-pressed={mode === 'amount'} onClick={() => form.setValue('mode', 'amount')}>Amount</button>
+        <button type="button" aria-pressed={mode === 'items'} onClick={() => form.setValue('mode', 'items')}>Items</button>
+      </div>
       {mode === 'amount' ? (
-        <label>Amount, UAH<input {...form.register('amount')} /><FieldError error={errors.amount} /></label>
+        <TextField label="Amount, UAH" inputMode="decimal" placeholder="0.00" error={errors.amount} {...form.register('amount')} />
       ) : (
         <>
-          <table>
-            <thead><tr><th>Item</th><th>Bought</th><th>Already refunded</th><th>Units to refund</th><th>Returned to stock</th></tr></thead>
-            <tbody>
-              {order.items.map((line, index) => {
-                const left = line.quantity - line.refundedQuantity;
-                const quantity = items[index]?.quantity ?? 0;
-                const canRestock = quantity > 0 && quantity <= line.quantity - line.restockedQuantity;
-                return (
-                  <tr key={line.id}>
-                    <td>{line.variant.product.name} ({line.variant.sku})</td>
-                    <td>{line.quantity}</td>
-                    <td>{line.refundedQuantity}</td>
-                    <td><input type="number" aria-label={`Units to refund, ${line.variant.sku}`} min={0} max={left} disabled={left === 0} value={quantity} onChange={(e) => form.setValue(`items.${index}`, { orderItemId: line.id, quantity: Math.min(left, Math.max(0, Math.trunc(Number(e.target.value)))), restock: false })} /></td>
-                    <td><input type="checkbox" aria-label={`Returned to stock, ${line.variant.sku}`} disabled={!canRestock} checked={items[index]?.restock ?? false} onChange={(e) => form.setValue(`items.${index}.restock`, e.target.checked)} /></td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          <div>To be refunded: {selected.length === 0 ? money(0) : quote.data ? money(quote.data.amount) : quote.isError ? 'unknown' : 'calculating...'}</div>
+          <ul className="card card-flat divided" aria-label="Items to refund">
+            {order.items.map((line, index) => {
+              const left = line.quantity - line.refundedQuantity;
+              const quantity = items[index]?.quantity ?? 0;
+              const canRestock = quantity > 0 && quantity <= line.quantity - line.restockedQuantity;
+              return (
+                <li key={line.id} className="stack-sm" style={{ padding: 'var(--space-4)' }}>
+                  <div>
+                    <div className="cell-title">{line.variant.product.name}</div>
+                    <div className="cell-sub">{line.variant.sku} · bought {line.quantity} · refunded {line.refundedQuantity}</div>
+                  </div>
+                  <div className="cluster-between">
+                    <Quantity
+                      label={`Units to refund, ${line.variant.sku}`}
+                      min={0}
+                      max={left}
+                      value={quantity}
+                      disabled={left === 0}
+                      onChange={(n) => form.setValue(`items.${index}`, { orderItemId: line.id, quantity: n, restock: false })}
+                    />
+                    <Checkbox
+                      className="check-compact"
+                      label="Return to stock"
+                      aria-label={`Returned to stock, ${line.variant.sku}`}
+                      disabled={!canRestock}
+                      checked={items[index]?.restock ?? false}
+                      onChange={(e) => form.setValue(`items.${index}.restock`, e.target.checked)}
+                    />
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          <dl className="kv kv-total">
+            <dt className="strong">To be refunded</dt>
+            <dd className="total">{selected.length === 0 ? money(0) : quote.data ? money(quote.data.amount) : quote.isError ? 'unknown' : 'calculating…'}</dd>
+          </dl>
           <ErrorMessage error={quote.error} />
         </>
       )}
-      <label>Reason<input maxLength={500} {...form.register('reason')} /><FieldError error={errors.reason} /></label>
-      <button className="prominent" disabled={refund.isPending || (mode === 'items' && (selected.length === 0 || !quote.data))}>Create refund</button>
+      <TextField label="Reason" maxLength={500} error={errors.reason} {...form.register('reason')} />
+      <Button type="submit" variant="primary" loading={refund.isPending} disabled={mode === 'items' && (selected.length === 0 || !quote.data)}>Create refund</Button>
       <ErrorMessage error={refund.error} />
     </form>
   );
@@ -128,6 +144,9 @@ function RefundForm({ order, onDone }: { order: ManagerOrder; onDone: () => void
 export function ManagerOrderPage() {
   const { id } = useParams();
   const client = useQueryClient();
+  const toast = useToast();
+  const [refunding, setRefunding] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const queryKey = ['manager-order', id];
   const order = useQuery({
     queryKey,
@@ -136,26 +155,55 @@ export function ManagerOrderPage() {
   });
   const refresh = () => void client.invalidateQueries({ queryKey });
   const action = useMutation({
-    mutationFn: (request: { path: string; body: unknown }) =>
+    mutationFn: (request: { path: string; body: unknown; done: string }) =>
       api<ManagerOrder>(`/manager/orders/${id}${request.path}`, { method: 'POST', body: request.body }),
-    onSettled: refresh,
+    onSuccess: (_data, request) => toast({ title: request.done, tone: 'success' }),
+    onSettled: () => {
+      setCancelling(false);
+      refresh();
+    },
   });
 
-  if (order.isLoading) return <p>Loading...</p>;
-  if (!order.data) return <ErrorMessage error={order.error} />;
+  if (order.isLoading) return <LoadingBlock label="Loading the order" rows={4} />;
+  if (!order.data) return <ErrorState error={order.error} onRetry={() => void order.refetch()} />;
   const { status } = order.data;
+  const canRefund = ['PAID', 'SHIPPED', 'DELIVERED'].includes(status);
 
   return (
-    <div className="column">
-      <h1>Order #{order.data.number}</h1>
-      <div className="row">
-        {status === 'PAID' && <button disabled={action.isPending} onClick={() => action.mutate({ path: '/status', body: { status: 'SHIPPED' } })}>Mark as shipped</button>}
-        {status === 'SHIPPED' && <button disabled={action.isPending} onClick={() => action.mutate({ path: '/status', body: { status: 'DELIVERED' } })}>Mark as delivered</button>}
-        {(status === 'PAID' || status === 'PENDING_PAYMENT') && <button className="destructive" disabled={action.isPending} onClick={() => { if (confirm('Cancel this order?')) action.mutate({ path: '/cancel', body: {} }); }}>Cancel order</button>}
+    <div className="stack-lg">
+      <div className="stack-sm">
+        <Link to="/manager/orders" className="cluster small"><Icon name="chevronLeft" />All orders</Link>
+        <PageHeader
+          visible
+          title={`Order #${order.data.number}`}
+          subtitle={<StatusBadge status={status} />}
+          actions={
+            <>
+              {status === 'PAID' && <Button variant="primary" loading={action.isPending} onClick={() => action.mutate({ path: '/status', body: { status: 'SHIPPED' }, done: 'Marked as shipped' })}>Mark as shipped</Button>}
+              {status === 'SHIPPED' && <Button variant="primary" loading={action.isPending} onClick={() => action.mutate({ path: '/status', body: { status: 'DELIVERED' }, done: 'Marked as delivered' })}>Mark as delivered</Button>}
+              {canRefund && <Button icon="refresh" onClick={() => setRefunding(true)}>Refund</Button>}
+              {(status === 'PAID' || status === 'PENDING_PAYMENT') && <Button variant="danger-soft" onClick={() => setCancelling(true)}>Cancel order</Button>}
+            </>
+          }
+        />
       </div>
       <ErrorMessage error={action.error} />
-      {['PAID', 'SHIPPED', 'DELIVERED'].includes(status) && <RefundForm order={order.data} onDone={refresh} />}
       <OrderDetails order={order.data} />
+
+      <Drawer open={refunding} onClose={() => setRefunding(false)} title="Create a refund" size="wide">
+        {canRefund && <RefundForm order={order.data} onDone={() => { setRefunding(false); refresh(); }} />}
+      </Drawer>
+      <ConfirmDialog
+        open={cancelling}
+        onClose={() => setCancelling(false)}
+        title="Cancel this order?"
+        confirmLabel="Yes, cancel order"
+        destructive
+        loading={action.isPending}
+        onConfirm={() => action.mutate({ path: '/cancel', body: {}, done: 'Order cancelled' })}
+      >
+        <p>The order will be closed and this cannot be undone.</p>
+      </ConfirmDialog>
     </div>
   );
 }

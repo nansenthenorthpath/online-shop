@@ -3,11 +3,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { type UseFormReturn, useForm } from 'react-hook-form';
 import { z } from 'zod';
-import { FieldError, integer, money, optionalMoney, parseAttributes, required } from '../../shared/form';
 import { api, ApiError, query } from '../../shared/api';
-import { moneyInput } from '../../shared/format';
-import { ErrorMessage, Pager } from '../../shared/ui';
+import { money as formatMoney, moneyInput } from '../../shared/format';
+import { integer, money, optionalMoney, parseAttributes, required } from '../../shared/form';
 import type { Product, ProductPage, Variant } from '../../shared/types';
+import { Badge, Button, ConfirmDialog, Drawer, EmptyState, ErrorMessage, ErrorState, LoadingBlock, PageHeader, Pager, ProductImage, TextField, TextareaField, useToast } from '../../ui';
 
 const variantSchema = z.object({
   sku: required('SKU'),
@@ -44,17 +44,21 @@ function changes(base: Variant, after: VariantBody) {
 function VariantFields({ form }: { form: UseFormReturn<VariantInput, unknown, VariantBody> }) {
   const { errors } = form.formState;
   return (
-    <div className="row">
-      <label>SKU<input {...form.register('sku')} /><FieldError error={errors.sku} /></label>
-      <label>Price, UAH<input {...form.register('price')} /><FieldError error={errors.price} /></label>
-      <label>Old price, UAH<input {...form.register('oldPrice')} /><FieldError error={errors.oldPrice} /></label>
-      <label>Stock<input type="number" min={0} {...form.register('stock')} /><FieldError error={errors.stock} /></label>
-      <label>Attributes<input placeholder="color=red, size=M" {...form.register('attributes')} /></label>
+    <div className="edit-grid">
+      <TextField label="SKU" error={errors.sku} {...form.register('sku')} />
+      <TextField label="Price, UAH" inputMode="decimal" error={errors.price} {...form.register('price')} />
+      <TextField label="Old price, UAH" optional inputMode="decimal" error={errors.oldPrice} {...form.register('oldPrice')} />
+      <TextField label="Stock" type="number" min={0} error={errors.stock} {...form.register('stock')} />
+      <div style={{ gridColumn: '1 / -1' }}>
+        <TextField label="Attributes" optional placeholder="color=red, size=M" hint="Comma-separated key=value pairs" {...form.register('attributes')} />
+      </div>
     </div>
   );
 }
 
 function VariantEditor({ productId, variant, onDone }: { productId: string; variant?: Variant; onDone: () => void }) {
+  const toast = useToast();
+  const [confirming, setConfirming] = useState(false);
   const form = useForm<VariantInput, unknown, VariantBody>({
     resolver: zodResolver(variantSchema),
     defaultValues: variant ? toForm(variant) : emptyVariant,
@@ -64,23 +68,31 @@ function VariantEditor({ productId, variant, onDone }: { productId: string; vari
       method: variant ? 'PATCH' : 'POST',
       body: variant ? changes(variant, values) : values,
     }),
-    onSuccess: () => { if (!variant) form.reset(emptyVariant); onDone(); },
+    onSuccess: () => {
+      toast({ title: variant ? 'Variant saved' : 'Variant added', tone: 'success' });
+      if (!variant) form.reset(emptyVariant);
+      onDone();
+    },
   });
   const remove = useMutation({
     mutationFn: () => api(`/admin/variants/${variant!.id}`, { method: 'DELETE' }),
-    onSuccess: onDone,
+    onSuccess: () => { setConfirming(false); toast({ title: 'Variant deleted', tone: 'success' }); onDone(); },
   });
   return (
-    <form className="form" noValidate onSubmit={form.handleSubmit((values) => save.mutate(values))}>
+    <form className="variant-block stack" noValidate onSubmit={form.handleSubmit((values) => save.mutate(values))}>
       <VariantFields form={form} />
-      <div className="row">
-        <button disabled={save.isPending}>{variant ? 'Save variant' : 'Add variant'}</button>
-        {variant && <button className="destructive" type="button" disabled={remove.isPending} onClick={() => { if (confirm(`Delete variant ${variant.sku}?`)) remove.mutate(); }}>Delete variant</button>}
-        {save.isSuccess && <span>Saved</span>}
+      <div className="cluster">
+        <Button type="submit" variant={variant ? 'secondary' : 'primary'} loading={save.isPending}>{variant ? 'Save variant' : 'Add variant'}</Button>
+        {variant && <Button variant="danger-soft" icon="trash" onClick={() => setConfirming(true)}>Delete variant</Button>}
       </div>
       <ErrorMessage error={save.error ?? remove.error} />
       {save.error instanceof ApiError && save.error.code === 'STOCK_CHANGED' && (
-        <div><button type="button" onClick={onDone}>Load the current stock</button></div>
+        <div><Button onClick={onDone}>Load the current stock</Button></div>
+      )}
+      {variant && (
+        <ConfirmDialog open={confirming} onClose={() => setConfirming(false)} title={`Delete variant ${variant.sku}?`} confirmLabel="Delete variant" destructive loading={remove.isPending} onConfirm={() => remove.mutate()}>
+          <p>This cannot be undone.</p>
+        </ConfirmDialog>
       )}
     </form>
   );
@@ -98,15 +110,16 @@ function ProductFields({ form, categoryLabel }: { form: UseFormReturn<ProductVal
   const { errors } = form.formState;
   return (
     <>
-      <label>Name<input {...form.register('name')} /><FieldError error={errors.name} /></label>
-      <label>Description<textarea {...form.register('description')} /><FieldError error={errors.description} /></label>
-      <label>{categoryLabel}<input {...form.register('category')} /><FieldError error={errors.category} /></label>
-      <label>Photo URL<input type="url" {...form.register('photoUrl')} /><FieldError error={errors.photoUrl} /></label>
+      <TextField label="Name" error={errors.name} {...form.register('name')} />
+      <TextareaField label="Description" optional error={errors.description} {...form.register('description')} />
+      <TextField label={categoryLabel} error={errors.category} {...form.register('category')} />
+      <TextField label="Photo URL" optional type="url" error={errors.photoUrl} {...form.register('photoUrl')} />
     </>
   );
 }
 
 function ProductEditor({ product, onDone }: { product: Product; onDone: () => void }) {
+  const toast = useToast();
   const form = useForm<ProductValues>({
     resolver: zodResolver(productSchema),
     defaultValues: {
@@ -121,27 +134,29 @@ function ProductEditor({ product, onDone }: { product: Product; onDone: () => vo
       method: 'PATCH',
       body: { ...values, photoUrl: values.photoUrl || null },
     }),
-    onSuccess: onDone,
+    onSuccess: () => { toast({ title: 'Product saved', tone: 'success' }); onDone(); },
   });
   return (
-    <details>
-      <summary>{product.name} ({product.category.name}, variants: {product.variants.length})</summary>
-      <div className="column">
-        <form className="form" noValidate onSubmit={form.handleSubmit((values) => save.mutate(values))}>
-          <ProductFields form={form} categoryLabel="Category" />
-          <div className="row"><button disabled={save.isPending}>Save product</button>{save.isSuccess && <span>Saved</span>}</div>
-          <ErrorMessage error={save.error} />
-        </form>
-        <h3>Variants</h3>
+    <div className="stack-lg">
+      <form className="stack" noValidate onSubmit={form.handleSubmit((values) => save.mutate(values))}>
+        <ProductFields form={form} categoryLabel="Category" />
+        <div><Button type="submit" variant="primary" loading={save.isPending}>Save product</Button></div>
+        <ErrorMessage error={save.error} />
+      </form>
+      <section className="stack" aria-labelledby="variants-title">
+        <h3 id="variants-title">Variants</h3>
         {product.variants.map((v) => <VariantEditor key={`${v.id}:${v.price}:${v.oldPrice}:${v.stock}`} productId={product.id} variant={v} onDone={onDone} />)}
-        <h3>New variant</h3>
+      </section>
+      <section className="stack" aria-labelledby="new-variant-title">
+        <h3 id="new-variant-title">New variant</h3>
         <VariantEditor productId={product.id} onDone={onDone} />
-      </div>
-    </details>
+      </section>
+    </div>
   );
 }
 
 function CreateProduct({ onDone }: { onDone: () => void }) {
+  const toast = useToast();
   const form = useForm<ProductValues>({
     resolver: zodResolver(productSchema),
     defaultValues: { name: '', description: '', category: '', photoUrl: '' },
@@ -155,7 +170,7 @@ function CreateProduct({ onDone }: { onDone: () => void }) {
       method: 'POST',
       body: { ...values, photoUrl: values.photoUrl || undefined, variants: [{ ...first, oldPrice: first.oldPrice ?? undefined }] },
     }),
-    onSuccess: () => { form.reset(); variant.reset(); onDone(); },
+    onSuccess: () => { form.reset(); variant.reset(); toast({ title: 'Product created', tone: 'success' }); onDone(); },
   });
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -167,17 +182,17 @@ function CreateProduct({ onDone }: { onDone: () => void }) {
     });
   };
   return (
-    <details>
-      <summary>Create a product</summary>
-      <form className="form" noValidate onSubmit={submit}>
+    <form className="stack-lg" noValidate onSubmit={submit}>
+      <div className="stack">
         <ProductFields form={form} categoryLabel="Category (created if new)" />
-        <h3>First variant</h3>
-        <VariantFields form={variant} />
-        <button className="prominent" disabled={create.isPending}>Create product</button>
-        {create.isSuccess && <span>Created</span>}
-        <ErrorMessage error={create.error} />
-      </form>
-    </details>
+      </div>
+      <section className="stack" aria-labelledby="first-variant-title">
+        <h3 id="first-variant-title">First variant</h3>
+        <div className="variant-block"><VariantFields form={variant} /></div>
+      </section>
+      <div><Button type="submit" variant="primary" loading={create.isPending}>Create product</Button></div>
+      <ErrorMessage error={create.error} />
+    </form>
   );
 }
 
@@ -185,23 +200,62 @@ export function ProductsPage() {
   const client = useQueryClient();
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
+  const [editing, setEditing] = useState<string>();
+  const [creating, setCreating] = useState(false);
   const products = useQuery({
     queryKey: ['admin-products', page, search],
     queryFn: () => api<ProductPage>(`/products${query({ page, search, sort: 'newest' })}`),
     placeholderData: (previous) => previous,
   });
   const refresh = () => void client.invalidateQueries();
+  const current = products.data?.items.find((p) => p.id === editing);
 
   return (
-    <div className="column">
-      <h1>Products</h1>
-      <CreateProduct onDone={refresh} />
-      <label className="row">Search<input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} /></label>
-      <ErrorMessage error={products.error} />
-      {products.isLoading && <p>Loading...</p>}
-      {products.data?.items.length === 0 && <p>No products found.</p>}
-      {products.data?.items.map((p) => <ProductEditor key={p.id} product={p} onDone={refresh} />)}
+    <div className="stack">
+      <PageHeader title="Products" actions={<Button variant="primary" icon="plus" onClick={() => setCreating(true)}>New product</Button>} />
+      <TextField label={<span className="visually-hidden">Search products</span>} icon="search" type="search" placeholder="Search products" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
+      <ErrorMessage error={products.data ? products.error : null} />
+      {products.isLoading && <LoadingBlock label="Loading products" rows={5} />}
+      {products.error && !products.data && <ErrorState error={products.error} onRetry={() => void products.refetch()} />}
+      {products.data?.items.length === 0 && <div className="card"><EmptyState icon="box" title="No products found" /></div>}
+      {products.data && products.data.items.length > 0 && (
+        <div className="card">
+          <div className="table-wrap">
+            <table className="table table-hover">
+              <thead><tr><th>Product</th><th>Category</th><th className="num">Variants</th><th className="num">Price</th><th className="num">Stock</th><th><span className="visually-hidden">Actions</span></th></tr></thead>
+              <tbody>
+                {products.data.items.map((p) => {
+                  const prices = p.variants.map((v) => v.price);
+                  const stock = p.variants.reduce((sum, v) => sum + v.stock, 0);
+                  return (
+                    <tr key={p.id}>
+                      <td>
+                        <div className="cluster" style={{ flexWrap: 'nowrap' }}>
+                          <ProductImage src={p.photoUrl} name={p.name} className="thumb" />
+                          <span className="cell-title">{p.name}</span>
+                        </div>
+                      </td>
+                      <td>{p.category.name}</td>
+                      <td className="num">{p.variants.length}</td>
+                      <td className="num">{prices.length ? (Math.min(...prices) === Math.max(...prices) ? formatMoney(prices[0]) : `${formatMoney(Math.min(...prices))} – ${formatMoney(Math.max(...prices))}`) : '—'}</td>
+                      <td className="num">{stock > 0 ? stock : <Badge tone="danger">Out</Badge>}</td>
+                      <td className="actions"><Button size="sm" icon="edit" onClick={() => setEditing(p.id)}>Edit<span className="visually-hidden"> {p.name}</span></Button></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
       {products.data && <Pager {...products.data} onChange={setPage} />}
+
+      <Drawer open={!!current} onClose={() => setEditing(undefined)} title={current ? `Edit ${current.name}` : 'Edit product'} size="wide">
+        {current && <ProductEditor key={current.id} product={current} onDone={refresh} />}
+      </Drawer>
+      <Drawer open={creating} onClose={() => setCreating(false)} title="New product" size="wide">
+        <CreateProduct onDone={() => { setCreating(false); refresh(); }} />
+      </Drawer>
     </div>
   );
 }

@@ -1,4 +1,3 @@
-import type { FieldError as RhfError } from 'react-hook-form';
 import { z } from 'zod';
 import { parseMoney } from './format';
 
@@ -33,8 +32,4 @@ export function parseAttributes(value: string) {
     if (key && part) attributes[key] = part;
   }
   return attributes;
-}
-
-export function FieldError({ error }: { error?: RhfError }) {
-  return error?.message ? <span role="alert">{error.message}</span> : null;
 }

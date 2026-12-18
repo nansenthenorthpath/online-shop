@@ -1,0 +1,106 @@
+:root {
+  --ease-liquid: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-flow: cubic-bezier(0.22, 1, 0.36, 1);
+  --glass-sheen: linear-gradient(135deg, rgb(255 255 255 / 0.28), rgb(255 255 255 / 0) 45%);
+}
+
+.menu-panel, .toast, .compare-tray {
+  box-shadow: var(--shadow-3), inset 0 1px 0 var(--glass-border), inset 0 -1px 0 rgb(0 0 0 / 0.04);
+}
+
+.btn { overflow: hidden; isolation: isolate; }
+.btn::before {
+  content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: 0;
+  background: radial-gradient(circle 5rem at var(--px, 50%) var(--py, 50%), rgb(255 255 255 / 0.38), transparent 70%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .btn, .chip, .variant-chip, .option-card, .qty > button, .segmented > *, .tab, .menu-item {
+    transition-timing-function: var(--ease-liquid);
+    transition-duration: 380ms;
+  }
+  .btn:active, .chip:active { transform: scale(0.92); }
+  .btn:hover:not(:active):not(.btn-block):not(.btn-lg) { transform: scale(1.03); }
+  .btn-plain:hover:not(:active), .btn-icon:hover:not(:active) { transform: scale(1.08); }
+  .btn.pressed::before { animation: liquid-ripple 650ms var(--ease-flow); }
+  @keyframes liquid-ripple {
+    from { opacity: 1; clip-path: circle(0 at var(--px, 50%) var(--py, 50%)); }
+    to { opacity: 0; clip-path: circle(150% at var(--px, 50%) var(--py, 50%)); }
+  }
+
+  .card-interactive { transition-timing-function: var(--ease-liquid); transition-duration: 420ms; }
+  .card-interactive:hover { transform: translateY(-5px) scale(1.012); }
+
+  .product-grid > li, .divided > li, .stat-grid > .card, .option-grid > * {
+    animation: liquid-in 640ms var(--ease-liquid) both;
+    animation-delay: calc(min(var(--i, 0), 10) * 45ms);
+  }
+  .product-grid > li:nth-child(1), .divided > li:nth-child(1) { --i: 0; }
+  .product-grid > li:nth-child(2), .divided > li:nth-child(2) { --i: 1; }
+  .product-grid > li:nth-child(3), .divided > li:nth-child(3) { --i: 2; }
+  .product-grid > li:nth-child(4), .divided > li:nth-child(4) { --i: 3; }
+  .product-grid > li:nth-child(5), .divided > li:nth-child(5) { --i: 4; }
+  .product-grid > li:nth-child(6), .divided > li:nth-child(6) { --i: 5; }
+  .product-grid > li:nth-child(7), .divided > li:nth-child(7) { --i: 6; }
+  .product-grid > li:nth-child(n+8), .divided > li:nth-child(n+8) { --i: 7; }
+  @keyframes liquid-in {
+    from { opacity: 0; transform: translateY(18px) scale(0.94);; }
+    60% { filter: blur(0); }
+    to { opacity: 1; transform: none; }
+  }
+
+  .page-enter { animation-timing-function: var(--ease-flow); }
+
+  dialog.dialog[open] { animation: dialog-liquid 520ms var(--ease-liquid) both; }
+  @keyframes dialog-liquid { from { opacity: 0; transform: scale(0.82) translateY(24px);; } to { opacity: 1; transform: none; } }
+  dialog.drawer[open] { animation-timing-function: var(--ease-liquid); animation-duration: 520ms; }
+  .menu-panel { animation: menu-liquid 460ms var(--ease-liquid) both; }
+  @keyframes menu-liquid { from { opacity: 0; transform: scale(0.8) translateY(-8px);; } to { opacity: 1; transform: none; } }
+  .toast { animation-timing-function: var(--ease-liquid); animation-duration: 520ms; }
+  .compare-tray { animation-timing-function: var(--ease-liquid); }
+
+  .segmented > [aria-selected='true'], .segmented > [aria-current='page'], .segmented > [aria-pressed='true'] { animation: segment-pop 480ms var(--ease-liquid); }
+  @keyframes segment-pop { from { transform: scale(0.88); } to { transform: none; } }
+  .chip[aria-pressed='true'] { animation: segment-pop 420ms var(--ease-liquid); }
+  .progress > span { transition-timing-function: var(--ease-liquid); transition-duration: 700ms; }
+  .bars > li > span { animation: bar-grow 800ms var(--ease-liquid) both; }
+  @keyframes bar-grow { from { transform: scaleY(0); } }
+  .stepper > li[data-state='current']::before { animation: step-breathe 2.4s ease-in-out infinite; }
+  @keyframes step-breathe { 50% { box-shadow: 0 0 0 6px var(--accent-soft); } }
+  .stepper > li[data-state='done']::before { animation: segment-pop 500ms var(--ease-liquid); }
+}
+
+/* sliding liquid indicator */
+.segmented, .primary-nav, .tabbar, .tabs, .workspace-nav { position: relative; }
+.segmented[data-liquid]::before, .primary-nav[data-liquid]::before, .tabbar[data-liquid]::before, .tabs[data-liquid]::before, .workspace-nav[data-liquid]::before {
+  content: ''; position: absolute; left: 0; top: 0; z-index: 0; pointer-events: none;
+  width: var(--ind-w, 0); height: var(--ind-h, 0); opacity: var(--ind-o, 0);
+  transform: translate(var(--ind-x, 0), var(--ind-y, 0));
+  border-radius: var(--radius-pill);
+  background: var(--surface); box-shadow: var(--shadow-1), 0 2px 10px rgb(0 0 0 / 0.12), inset 0 1px 0 var(--glass-border);
+}
+.primary-nav[data-liquid]::before, .tabbar[data-liquid]::before { background: var(--fill-hover); box-shadow: inset 0 1px 0 var(--glass-border); }
+.tabbar[data-liquid]::before { border-radius: var(--radius-md); }
+.workspace-nav[data-liquid]::before { background: var(--accent-soft); box-shadow: none; border-radius: var(--radius-md); }
+.tabs[data-liquid]::before { background: none; box-shadow: none; border-bottom: 2px solid var(--label); border-radius: 0; height: var(--ind-h); }
+.segmented[data-liquid] > *, .primary-nav[data-liquid] > *, .tabbar[data-liquid] > *, .tabs[data-liquid] > *, .workspace-nav[data-liquid] > * { position: relative; z-index: 1; }
+.segmented[data-liquid] > [aria-selected='true'], .segmented[data-liquid] > [aria-pressed='true'], .segmented[data-liquid] > [aria-current='page'],
+.primary-nav[data-liquid] > [aria-current='page'], .workspace-nav[data-liquid] > [aria-current='page'] { background: transparent; box-shadow: none; animation: none; }
+.tab[aria-selected='true']::after, .tab[aria-current='page']::after { transform: scaleX(0); }
+
+@media (min-width: 1024px) { .workspace-nav[data-liquid]::before { top: 0; } }
+@media (max-width: 1023px) { .workspace-nav[data-liquid]::before { background: var(--surface); box-shadow: var(--shadow-1); border-radius: var(--radius-pill); } }
+
+@media (prefers-reduced-motion: no-preference) {
+  .segmented[data-liquid]::before, .primary-nav[data-liquid]::before, .tabbar[data-liquid]::before, .tabs[data-liquid]::before, .workspace-nav[data-liquid]::before {
+    transition: transform 520ms var(--ease-liquid), width 520ms var(--ease-liquid), height 520ms var(--ease-liquid), opacity 200ms;
+  }
+  .input:focus-visible, .select:focus-visible, .textarea:focus-visible { animation: focus-bloom 420ms var(--ease-liquid); }
+  @keyframes focus-bloom { from { box-shadow: 0 0 0 0 var(--accent-soft); } }
+  .check input:checked { animation: segment-pop 420ms var(--ease-liquid); }
+  .badge, .counter { animation: segment-pop 480ms var(--ease-liquid) both; }
+  .alert { animation: liquid-in 560ms var(--ease-liquid) both; }
+  .card:not(.card-interactive) { animation: liquid-in 640ms var(--ease-liquid) both; }
+  .qty output { transition: transform 300ms var(--ease-liquid); }
+  a:not(.btn):not(.chip):hover { text-decoration-thickness: 2px; }
+}
