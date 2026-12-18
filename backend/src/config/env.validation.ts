@@ -3,6 +3,8 @@ import {
   IsIn,
   IsInt,
   IsNotEmpty,
+  IsNumber,
+  IsOptional,
   IsString,
   IsUrl,
   MinLength,
@@ -46,6 +48,20 @@ class EnvVariables {
 
   @IsIn(['true', 'false'])
   JOBS_ENABLED: string;
+
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  SWAGGER_ENABLED?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(1)
+  RATE_LIMIT_SCALE?: number;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  RATE_LIMIT_PREFIX?: string;
 }
 
 export function validateEnvVariables(config: Record<string, unknown>) {
@@ -54,6 +70,17 @@ export function validateEnvVariables(config: Record<string, unknown>) {
   });
 
   const errors = validateSync(env);
+  if (config.NODE_ENV === 'production') {
+    for (const key of ['JWT_SECRET', 'PAYMENT_WEBHOOK_SECRET'] as const) {
+      const value = config[key];
+      if (
+        typeof value === 'string' &&
+        value.startsWith('local-development-only')
+      ) {
+        throw new Error(`${key} still has the local development value`);
+      }
+    }
+  }
 
   if (errors.length > 0) {
     throw new Error(errors.toString());

@@ -13,3 +13,5 @@ process.env.MAIL_FROM = 'shop@test.local';
 process.env.PUBLIC_URL = 'http://localhost:3999';
 process.env.JOBS_ENABLED = 'false';
 process.env.MAIL_TIMEOUT_MS = '1500';
+process.env.RATE_LIMIT_SCALE = '1000';
+process.env.RATE_LIMIT_PREFIX = `test-${process.pid}-${Date.now()}`;

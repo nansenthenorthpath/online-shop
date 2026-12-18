@@ -41,6 +41,11 @@ import {
   PageQueryDto,
 } from './dto/orders-query.dto';
 import { OrdersService } from './orders.service';
+import { LIMITS } from '../../infra/rate-limit/limits';
+import {
+  RateLimit,
+  RateLimitGuard,
+} from '../../infra/rate-limit/rate-limit.guard';
 
 @Controller('orders')
 @UseGuards(OptionalJwtAuthGuard)
@@ -49,6 +54,8 @@ export class CheckoutController {
   constructor(private readonly checkout: CheckoutService) {}
 
   @Post()
+  @UseGuards(RateLimitGuard)
+  @RateLimit('checkout', LIMITS.ordersPerClient)
   @ApiCreatedResponse({ type: CheckoutResponse })
   @ApiHeader({ name: 'Idempotency-Key', required: true })
   create(

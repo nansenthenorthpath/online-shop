@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { InfraModule } from './infra/infra.module';
+import { RateLimitModule } from './infra/rate-limit/rate-limit.module';
 import { JobsModule } from './modules/jobs/jobs.module';
 import { PaymentsModule } from './modules/payments/payments.module';
 import { RefundsModule } from './modules/refunds/refunds.module';
@@ -22,6 +23,7 @@ import { validateEnvVariables } from './config/env.validation';
     PrismaModule,
     AccessModule,
     InfraModule,
+    RateLimitModule,
     HealthModule,
     AuthModule,
     CatalogModule,

@@ -151,6 +151,13 @@ export const db = {
       `update payments set next_check_at = now() - interval '1 second'`,
     );
   },
+  async webhookBodiesOf(result: string) {
+    const { rows } = await pool.query<{ body: string | null }>(
+      `select body from webhook_events where result = $1`,
+      [result],
+    );
+    return rows.map((row) => row.body);
+  },
   usersCount: async () =>
     Number(await scalar(`select count(*) as v from users`)),
   webhookLogCount: async () =>

@@ -6,6 +6,7 @@ import {
   Controller,
   Get,
   HttpCode,
+  Ip,
   Post,
   UseGuards,
 } from '@nestjs/common';
@@ -13,6 +14,11 @@ import { ApiBearerAuth } from '@nestjs/swagger';
 import type { AuthUser } from '../../shared/auth/auth.types';
 import { CurrentUser } from '../../shared/auth/current-user.decorator';
 import { JwtAuthGuard } from '../../shared/auth/jwt-auth.guard';
+import { LIMITS } from '../../infra/rate-limit/limits';
+import {
+  RateLimit,
+  RateLimitGuard,
+} from '../../infra/rate-limit/rate-limit.guard';
 import { LoginDto } from './dto/login.dto';
 import { AuthService } from './auth.service';
 import { RegisterDto } from './dto/register.dto';
@@ -23,6 +29,8 @@ export class AuthController {
 
   @ApiCreatedResponse({ type: UserResponse })
   @Post('register')
+  @UseGuards(RateLimitGuard)
+  @RateLimit('register', LIMITS.registerPerClient)
   register(@Body() dto: RegisterDto) {
     return this.authService.register(dto);
   }
@@ -30,8 +38,10 @@ export class AuthController {
   @ApiOkResponse({ type: AccessTokenResponse })
   @Post('login')
   @HttpCode(200)
-  login(@Body() dto: LoginDto) {
-    return this.authService.login(dto);
+  @UseGuards(RateLimitGuard)
+  @RateLimit('login', LIMITS.loginPerClient)
+  login(@Body() dto: LoginDto, @Ip() ip: string) {
+    return this.authService.login(dto, ip);
   }
 
   @ApiOkResponse({ type: UserResponse })

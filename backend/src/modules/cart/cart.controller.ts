@@ -18,6 +18,11 @@ import { CurrentUser } from '../../shared/auth/current-user.decorator';
 import { OptionalJwtAuthGuard } from '../../shared/auth/jwt-auth.guard';
 import { ApplyPromocodeDto } from '../promocodes/dto/promocode.dto';
 import { CartService } from './cart.service';
+import { LIMITS } from '../../infra/rate-limit/limits';
+import {
+  RateLimit,
+  RateLimitGuard,
+} from '../../infra/rate-limit/rate-limit.guard';
 import { AddItemDto, SetQuantityDto } from './dto/cart.dto';
 
 @Controller('carts')
@@ -71,6 +76,8 @@ export class CartController {
 
   @ApiCreatedResponse({ type: CartResponse })
   @Post(':id/promocode')
+  @UseGuards(RateLimitGuard)
+  @RateLimit('promocode', LIMITS.promocodesPerClient)
   applyPromocode(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ApplyPromocodeDto,

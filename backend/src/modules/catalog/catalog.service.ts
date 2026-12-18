@@ -7,6 +7,8 @@ import {
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { ListProductsDto } from './dto/list-products.dto';
+
+const MAX_ATTRIBUTE_FILTERS = 10;
 import {
   CreateProductDto,
   CreateVariantDto,
@@ -174,17 +176,22 @@ export class CatalogService {
   }
 
   private variantFilter(query: ListProductsDto): Prisma.VariantWhereInput {
-    const attributes = Object.entries(query.attributes ?? {}).map(
-      ([key, value]) => {
-        if (typeof value !== 'string') {
-          throw new BadRequestException({
-            code: 'VALIDATION_ERROR',
-            message: 'Attribute filters must be strings',
-          });
-        }
-        return { attributes: { path: [key], equals: value } };
-      },
-    );
+    const filters = Object.entries(query.attributes ?? {});
+    if (filters.length > MAX_ATTRIBUTE_FILTERS) {
+      throw new BadRequestException({
+        code: 'VALIDATION_ERROR',
+        message: `At most ${MAX_ATTRIBUTE_FILTERS} attribute filters are allowed`,
+      });
+    }
+    const attributes = filters.map(([key, value]) => {
+      if (typeof value !== 'string') {
+        throw new BadRequestException({
+          code: 'VALIDATION_ERROR',
+          message: 'Attribute filters must be strings',
+        });
+      }
+      return { attributes: { path: [key], equals: value } };
+    });
 
     return {
       price: { gte: query.minPrice, lte: query.maxPrice },

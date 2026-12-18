@@ -5,6 +5,7 @@ import {
   BadRequestException,
   Controller,
   Headers,
+  Ip,
   HttpCode,
   Param,
   ParseUUIDPipe,
@@ -47,10 +48,11 @@ export class PaymentsController {
   @HttpCode(200)
   webhook(
     @Req() request: RawBodyRequest<Request>,
+    @Ip() ip: string,
     @Headers('x-signature') signature?: string,
   ) {
     if (!request.rawBody) throw new BadRequestException('Empty body');
-    return this.webhooks.handle(request.rawBody, signature);
+    return this.webhooks.handle(request.rawBody, signature, ip);
   }
 }
 

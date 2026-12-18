@@ -1,7 +1,11 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import { db } from './db';
 
-type Res<T> = { status: number; body: T };
+type Res<T> = {
+  status: number;
+  body: T;
+  headers: Record<string, string>;
+};
 type ErrorBody = { code?: string; message?: string };
 
 export type Order = { id: string; accessToken?: string };
@@ -46,6 +50,7 @@ export function createApi(baseUrl: string) {
     return {
       status: res.status,
       body: (text ? JSON.parse(text) : {}) as T & ErrorBody,
+      headers: Object.fromEntries(res.headers),
     };
   }
 
@@ -91,7 +96,11 @@ export function createApi(baseUrl: string) {
       } catch {
         parsed = { message: text };
       }
-      return remember({ status: res.status, body: parsed as T & ErrorBody });
+      return remember({
+        status: res.status,
+        body: parsed as T & ErrorBody,
+        headers: Object.fromEntries(res.headers),
+      });
     },
 
     async loginAsAdmin() {

@@ -8,4 +8,5 @@ RUN pnpm install --frozen-lockfile && pnpm exec prisma generate
 COPY . .
 RUN pnpm build
 EXPOSE 3000
+USER node
 CMD ["node", "dist/main"]

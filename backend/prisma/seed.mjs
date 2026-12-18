@@ -3,7 +3,7 @@ import { hashSync } from 'bcryptjs';
 
 const prisma = new PrismaClient();
 const ORDERS = Number(process.env.SEED_ORDERS ?? 100_000);
-const password = hashSync(process.env.SEED_PASSWORD ?? 'password123', 10);
+const password = hashSync(process.env.SEED_PASSWORD ?? 'password123', 12);
 
 const statements = [
   `INSERT INTO categories (id, name)

@@ -7,6 +7,8 @@ import { ConfigService } from '@nestjs/config';
 import { isUUID } from 'class-validator';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { PrismaService } from '../../infra/prisma/prisma.service';
+import { LIMITS } from '../../infra/rate-limit/limits';
+import { RateLimiter } from '../../infra/rate-limit/rate-limiter';
 import { RefundsService } from '../refunds/refunds.service';
 import { PaymentsService } from './payments.service';
 import { claimWebhookEvent } from './webhook-dedupe';
@@ -27,12 +29,24 @@ export class WebhooksService {
     private readonly prisma: PrismaService,
     private readonly payments: PaymentsService,
     private readonly refunds: RefundsService,
+    private readonly limiter: RateLimiter,
   ) {
     this.secret = config.getOrThrow<string>('PAYMENT_WEBHOOK_SECRET');
   }
 
-  async handle(raw: Buffer, signature?: string) {
+  async handle(raw: Buffer, signature: string | undefined, ip: string) {
     const event = this.parse(raw);
+    if (!this.isSigned(raw, signature)) {
+      await this.limiter.enforce(
+        `webhook-unsigned:${ip}`,
+        LIMITS.unsignedWebhooksPerClient,
+      );
+      await this.prisma.webhookEvent.create({
+        data: { type: 'unknown', body: '', result: 'invalid signature' },
+      });
+      throw new UnauthorizedException('Invalid webhook signature');
+    }
+
     const log = await this.prisma.webhookEvent.create({
       data: {
         eventId: event?.id,
@@ -47,10 +61,6 @@ export class WebhooksService {
         data: { result },
       });
 
-    if (!this.isSigned(raw, signature)) {
-      await finish('invalid signature');
-      throw new UnauthorizedException('Invalid webhook signature');
-    }
     if (!event) {
       await finish('malformed');
       throw new BadRequestException('Malformed webhook body');

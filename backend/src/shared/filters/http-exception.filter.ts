@@ -7,6 +7,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import { TooManyRequestsException } from '../../infra/rate-limit/too-many-requests.exception';
 import { mapDatabaseError } from './database-error';
 
 type ErrorBody = {
@@ -24,6 +25,9 @@ export class HttpExceptionFilter implements ExceptionFilter {
 
     if (exception instanceof HttpException) {
       const status = exception.getStatus();
+      if (exception instanceof TooManyRequestsException) {
+        response.setHeader('Retry-After', String(exception.retryAfter));
+      }
       response.status(status).json(this.toBody(exception, status));
       return;
     }
