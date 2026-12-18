@@ -42,7 +42,9 @@ enum PromocodeType {
 
 enum OutboxStatus {
   PENDING
+  PROCESSING
   DONE
+  FAILED
 }
 
 model User {
@@ -230,6 +232,7 @@ model Payment {
   paymentUrl     String?       @map("payment_url")
   idempotencyKey String        @unique @map("idempotency_key")
   isDuplicate    Boolean       @default(false) @map("is_duplicate")
+  nextCheckAt    DateTime      @default(now()) @map("next_check_at") @db.Timestamptz
   refunds        Refund[]
   createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz
   order          Order         @relation(fields: [orderId], references: [id])
@@ -309,6 +312,8 @@ model OutboxMessage {
   status        OutboxStatus @default(PENDING)
   attempts      Int          @default(0)
   nextAttemptAt DateTime     @default(now()) @map("next_attempt_at") @db.Timestamptz
+  lockedUntil   DateTime?    @map("locked_until") @db.Timestamptz
+  lastError     String?      @map("last_error")
   createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz
 
   @@index([status, createdAt])
@@ -319,7 +324,6 @@ model PromocodeUsage {
   promocodeId String    @map("promocode_id") @db.Uuid
   email       String
   usedCount   Int       @default(0) @map("used_count")
-  maxUses     Int       @map("max_uses")
   promocode   Promocode @relation(fields: [promocodeId], references: [id], onDelete: Cascade)
 
   @@id([promocodeId, email])

@@ -257,6 +257,7 @@ describe('12 audit fixes', () => {
       expect(t.mailer.count('ORDER_CREATED', stuck)).toBe(0);
 
       delete (t.mailer as Partial<typeof t.mailer>).send;
+      await t.db.expireLeases();
       await t.jobs.drain();
       expect(t.mailer.count('ORDER_CREATED', stuck)).toBe(1);
     }, 30_000);

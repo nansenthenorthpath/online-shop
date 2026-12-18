@@ -4,7 +4,7 @@ import { db } from './db';
 type Res<T> = { status: number; body: T };
 type ErrorBody = { code?: string; message?: string };
 
-export type Order = { id: string };
+export type Order = { id: string; accessToken?: string };
 export type Payment = { providerId: string };
 
 async function send(url: string, init: RequestInit, attempts = 40) {
@@ -21,6 +21,16 @@ async function send(url: string, init: RequestInit, attempts = 40) {
 export function createApi(baseUrl: string) {
   const url = baseUrl.replace('[::1]', 'localhost');
   let token: string | undefined;
+  const orderTokens = new Map<string, string>();
+  const remember = <R extends Res<ErrorBody>>(res: R): R => {
+    const { id, accessToken } = res.body as {
+      id?: string;
+      accessToken?: string;
+    };
+    if (res.status === 201 && id && accessToken)
+      orderTokens.set(id, accessToken);
+    return res;
+  };
 
   async function post<T>(
     path: string,
@@ -81,7 +91,7 @@ export function createApi(baseUrl: string) {
       } catch {
         parsed = { message: text };
       }
-      return { status: res.status, body: parsed as T & ErrorBody };
+      return remember({ status: res.status, body: parsed as T & ErrorBody });
     },
 
     async loginAsAdmin() {
@@ -109,8 +119,12 @@ export function createApi(baseUrl: string) {
       return product.variants[0].id;
     },
 
-    async createPromocode(code: string, totalLimit: number) {
-      ok(
+    async createPromocode(
+      code: string,
+      totalLimit: number,
+      perCustomerLimit = 1,
+    ) {
+      return ok(
         await post(
           '/admin/promocodes',
           {
@@ -121,11 +135,11 @@ export function createApi(baseUrl: string) {
             startsAt: new Date(Date.now() - 86_400_000).toISOString(),
             endsAt: new Date(Date.now() + 86_400_000).toISOString(),
             totalLimit,
-            perCustomerLimit: 1,
+            perCustomerLimit,
           },
           auth(),
         ),
-      );
+      ) as { id: string };
     },
 
     async cartWith(variantId: string, promoCode?: string): Promise<string> {
@@ -136,16 +150,20 @@ export function createApi(baseUrl: string) {
       return cart.id;
     },
 
-    checkout(cartId: string) {
-      return post<Order>(
-        '/orders',
-        {
-          cartId,
-          email: `${randomUUID()}@test.local`,
-          deliveryMethod: 'COURIER',
-          address: { city: 'Kyiv', street: 'Khreshchatyk 1' },
-        },
-        { 'idempotency-key': randomUUID() },
+    tokenOf: (orderId: string) => orderTokens.get(orderId),
+
+    async checkout(cartId: string, email = `${randomUUID()}@test.local`) {
+      return remember(
+        await post<Order>(
+          '/orders',
+          {
+            cartId,
+            email,
+            deliveryMethod: 'COURIER',
+            address: { city: 'Kyiv', street: 'Khreshchatyk 1' },
+          },
+          { 'idempotency-key': randomUUID() },
+        ),
       );
     },
 
@@ -156,7 +174,7 @@ export function createApi(baseUrl: string) {
     async startPayment(orderId: string): Promise<string> {
       return ok(
         await post<Payment>(
-          `/orders/${orderId}/payments`,
+          `/orders/${orderId}/payments?token=${orderTokens.get(orderId)}`,
           {},
           { 'idempotency-key': randomUUID() },
         ),

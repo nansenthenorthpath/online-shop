@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { PaymentGateway, ProviderPaymentStatus } from './payment-gateway';
+import { ProviderError } from './provider-error';
 
 @Injectable()
 export class HttpPaymentGateway implements PaymentGateway {
@@ -70,7 +71,7 @@ export class HttpPaymentGateway implements PaymentGateway {
         },
         body: body && JSON.stringify(body),
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw new ProviderError(res.status, `HTTP ${res.status}`);
       const data = (await res.json()) as T;
       await this.log(type, request, String(res.status));
       return data;

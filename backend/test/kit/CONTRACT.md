@@ -19,8 +19,8 @@ All amounts are integers in kopecks. `ADMIN` can do everything `MANAGER` can.
 | `POST /carts` | anyone | 2xx | `{}` -> `{ id }` |
 | `POST /carts/:id/items` | anyone | 2xx | `{ variantId, quantity }` |
 | `POST /carts/:id/promocode` | anyone | 2xx | `{ code }` |
-| `POST /orders` | anyone | 201 | `{ cartId, email, deliveryMethod, address: { city, street } }`, header `Idempotency-Key` -> `{ id }` |
-| `POST /orders/:id/payments` | anyone | 2xx | header `Idempotency-Key` -> `{ providerId }` |
+| `POST /orders` | anyone | 201 | `{ cartId, email, deliveryMethod, address: { city, street } }`, header `Idempotency-Key` -> `{ id, accessToken }` |
+| `POST /orders/:id/payments` | buyer (`?token=` from the order, or its user) | 2xx | header `Idempotency-Key` -> `{ providerId }`; 404 for anyone else |
 | `POST /webhooks/payments` | provider | 2xx | `{ id, type, paymentId, occurredAt }`, header `x-signature` = hex HMAC-SHA256 of the raw body |
 | `GET /manager/orders` | MANAGER | 200 | query: `email`, `promocode`, `status`, `from` |
 | `POST /manager/orders/:id/refunds` | MANAGER | 201 | `{ amount, reason }`, header `Idempotency-Key` |

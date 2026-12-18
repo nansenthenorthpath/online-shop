@@ -4,10 +4,12 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { isUUID } from 'class-validator';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { PrismaService } from '../../infra/prisma/prisma.service';
-import { lockOrder } from '../orders/order-state';
+import { RefundsService } from '../refunds/refunds.service';
 import { PaymentsService } from './payments.service';
+import { claimWebhookEvent } from './webhook-dedupe';
 
 type Event = {
   id: string;
@@ -24,6 +26,7 @@ export class WebhooksService {
     config: ConfigService,
     private readonly prisma: PrismaService,
     private readonly payments: PaymentsService,
+    private readonly refunds: RefundsService,
   ) {
     this.secret = config.getOrThrow<string>('PAYMENT_WEBHOOK_SECRET');
   }
@@ -89,50 +92,9 @@ export class WebhooksService {
 
   private failRefund(refundId: string, eventId: string) {
     return this.prisma.$transaction(async (tx) => {
-      const fresh = await tx.processedWebhookEvent.createMany({
-        data: [{ eventId }],
-        skipDuplicates: true,
-      });
-      if (fresh.count === 0) return 'duplicate';
-
-      const found = await tx.$queryRaw<{ order_id: string }[]>`
-        SELECT order_id FROM refunds WHERE id::text = ${refundId}
-      `;
-      if (!found[0]) return 'no refund to fail';
-      const order = await lockOrder(tx, found[0].order_id);
-
-      const rows = await tx.$queryRaw<
-        { order_id: string; amount: number; payment_id: string | null }[]
-      >`
-        UPDATE refunds SET status = 'FAILED'
-        WHERE id::text = ${refundId} AND status <> 'FAILED'
-        RETURNING order_id, amount, payment_id
-      `;
-      const refund = rows[0];
-      if (!refund) return 'no refund to fail';
-      if (!refund.payment_id) {
-        const previous =
-          order?.status === 'REFUNDED'
-            ? await tx.orderEvent.findFirst({
-                where: {
-                  orderId: refund.order_id,
-                  status: { in: ['PAID', 'SHIPPED', 'DELIVERED'] },
-                },
-                orderBy: { createdAt: 'desc' },
-              })
-            : null;
-        await tx.order.update({
-          where: { id: refund.order_id },
-          data: {
-            refundedAmount: { decrement: refund.amount },
-            ...(previous && {
-              status: previous.status,
-              events: { create: { status: previous.status } },
-            }),
-          },
-        });
-      }
-      return 'refund failed';
+      if (!(await claimWebhookEvent(tx, eventId))) return 'duplicate';
+      if (!isUUID(refundId)) return 'no refund to fail';
+      return this.refunds.markFailed(tx, refundId);
     });
   }
 

@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { createTransport, Transporter } from 'nodemailer';
 import { PrismaService } from '../prisma/prisma.service';
 import { escapeHtml } from './escape-html';
-import { Mailer, MailType } from './mailer';
+import { Mailer, MailJob, MailType } from './mailer';
 
 const texts: Record<MailType, { subject: string; text: string }> = {
   ORDER_CREATED: {
@@ -49,18 +49,33 @@ export class SmtpMailer implements Mailer {
     this.publicUrl = config.getOrThrow<string>('PUBLIC_URL');
   }
 
-  async send(mail: { type: MailType; to: string; orderId: string }) {
+  private messageId({ type, orderId, refundId }: MailJob) {
+    const host = new URL(this.publicUrl).hostname;
+    const key = [type, orderId, refundId].filter(Boolean).join('.');
+    return `<${key}@${host}>`.toLowerCase();
+  }
+
+  private async refundReason({ orderId, refundId }: MailJob) {
+    const refund = refundId
+      ? await this.prisma.refund.findUnique({ where: { id: refundId } })
+      : await this.prisma.refund.findFirst({
+          where: { orderId },
+          orderBy: { createdAt: 'desc' },
+        });
+    return refund?.reason ?? '';
+  }
+
+  async send(mail: MailJob) {
     const order = await this.prisma.order.findUniqueOrThrow({
       where: { id: mail.orderId },
-      include: {
-        refunds: { orderBy: { createdAt: 'desc' }, take: 1 },
-      },
     });
     const { subject, text } = texts[mail.type];
-    const reason = mail.type === 'REFUNDED' ? order.refunds[0]?.reason : '';
+    const reason =
+      mail.type === 'REFUNDED' ? await this.refundReason(mail) : '';
     const link = `${this.publicUrl}/orders/${order.id}?token=${order.accessToken}`;
 
     await this.transport.sendMail({
+      messageId: this.messageId(mail),
       from: this.from,
       to: mail.to,
       subject: `${subject}: order #${order.number}`,

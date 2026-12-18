@@ -8,6 +8,13 @@ export type MailType =
   | 'ORDER_EXPIRED'
   | 'REFUNDED';
 
+export type MailJob = {
+  type: MailType;
+  to: string;
+  orderId: string;
+  refundId?: string;
+};
+
 export interface Mailer {
-  send(mail: { type: MailType; to: string; orderId: string }): Promise<void>;
+  send(mail: MailJob): Promise<void>;
 }
