@@ -1,20 +1,35 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { type Resolver, useForm } from 'react-hook-form';
 import { useLocation, useNavigate } from 'react-router';
-import { z } from 'zod';
 import { api } from '../../shared/api';
-import { Button, ErrorMessage, Tabs, TextField, usePageTitle } from '../../ui';
+import { Button, Checkbox, ErrorMessage, Icon, Tabs, TextField, usePageTitle } from '../../ui';
+import { type AuthValues, loginSchema, passwordRules, passwordScore, registerSchema } from './auth.schema';
 import { login } from './auth.api';
 
-const email = z.email('Enter a valid email');
-const schemas = {
-  login: z.object({ email, password: z.string().min(1, 'Password is required') }),
-  register: z.object({ email, password: z.string().min(8, 'Password must be at least 8 characters') }),
-};
-type Values = z.infer<typeof schemas.login>;
+const schemas = { login: loginSchema, register: registerSchema };
+type Values = AuthValues;
 type Mode = keyof typeof schemas;
+
+function Strength({ password }: { password: string }) {
+  const { score, label } = passwordScore(password);
+  return (
+    <div className="stack-sm" aria-live="polite">
+      <div className="meter" role="progressbar" aria-label="Password strength" aria-valuemin={0} aria-valuemax={4} aria-valuenow={password ? score : 0} data-level={password ? (score >= 3 ? 'good' : score >= 2 ? 'fair' : 'weak') : 'none'}>
+        {[1, 2, 3, 4].map((n) => <span key={n} data-on={password && score >= n ? 'true' : undefined} />)}
+      </div>
+      <div className="cluster-between small">
+        <span className="meter-label" data-level={password ? (score >= 3 ? 'good' : score >= 2 ? 'fair' : 'weak') : 'none'}>{password ? label : 'Choose a strong password'}</span>
+      </div>
+      <ul className="rules">
+        {passwordRules.map((rule) => (
+          <li key={rule.id} data-ok={rule.test(password) || undefined}><Icon name={rule.test(password) ? 'check' : 'minus'} />{rule.label}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 export function AuthPage() {
   const navigate = useNavigate();
@@ -22,15 +37,18 @@ export function AuthPage() {
   const from = (location.state as { from?: string } | null)?.from ?? '/';
   const [mode, setMode] = useState<Mode>('login');
   usePageTitle(mode === 'login' ? 'Log in' : 'Create account');
+  const [reveal, setReveal] = useState(false);
   const form = useForm<Values>({
-    resolver: zodResolver(schemas[mode]),
-    defaultValues: { email: '', password: '' },
+    resolver: zodResolver(schemas[mode]) as Resolver<Values>,
+    mode: 'onTouched',
+    defaultValues: { email: '', password: '', confirmPassword: '' },
   });
+  const password = form.watch('password');
   const { errors } = form.formState;
   const submit = useMutation({
     mutationFn: async (values: Values) => {
       if (mode === 'register') {
-        await api('/auth/register', { method: 'POST', body: values });
+        await api('/auth/register', { method: 'POST', body: { email: values.email, password: values.password } });
       }
       await login(values.email, values.password);
     },
@@ -43,24 +61,37 @@ export function AuthPage() {
         <h1 className="visually-hidden">{mode === 'login' ? 'Log in' : 'Create account'}</h1>
         <Tabs
           variant="segmented"
+          block
           label="Account"
           value={mode}
           items={[{ value: 'login', label: 'Log in' }, { value: 'register', label: 'Register' }]}
-          onChange={(next) => { setMode(next); form.clearErrors(); submit.reset(); }}
+          onChange={(next) => { setMode(next); form.clearErrors(); form.setValue('confirmPassword', ''); submit.reset(); }}
         />
-        <form className="stack" noValidate onSubmit={form.handleSubmit((values) => submit.mutate(values))}>
+        <form className="stack" noValidate onSubmit={form.handleSubmit((values) => submit.mutate({ ...values }))}>
           <TextField label="Email" type="email" autoComplete="email" error={errors.email} {...form.register('email')} />
           <TextField
             label="Password"
-            type="password"
+            type={reveal ? 'text' : 'password'}
             autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-            hint={mode === 'register' ? 'At least 8 characters.' : undefined}
             error={errors.password}
-            {...form.register('password')}
+            {...form.register('password', { deps: mode === 'register' ? ['confirmPassword'] : [] })}
           />
-          <Button type="submit" variant="primary" size="lg" block loading={submit.isPending}>{mode === 'login' ? 'Log in' : 'Register'}</Button>
+          {mode === 'register' && (
+            <>
+              <Strength password={password} />
+              <TextField label="Repeat password" type={reveal ? 'text' : 'password'} autoComplete="new-password" error={errors.confirmPassword} {...form.register('confirmPassword')} />
+            </>
+          )}
+          <Checkbox label="Show password" checked={reveal} onChange={(e) => setReveal(e.target.checked)} />
+          <Button type="submit" variant="primary" size="lg" block loading={submit.isPending}>{mode === 'login' ? 'Log in' : 'Create account'}</Button>
         </form>
         <ErrorMessage error={submit.error} />
+        <p className="auth-switch muted">
+          {mode === 'login' ? 'New here?' : 'Already have an account?'}{' '}
+          <button type="button" className="link-button" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); form.clearErrors(); form.setValue('confirmPassword', ''); submit.reset(); }}>
+            {mode === 'login' ? 'Create an account' : 'Log in'}
+          </button>
+        </p>
       </div>
     </div>
   );

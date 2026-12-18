@@ -2,8 +2,8 @@ import { type KeyboardEvent, type ReactNode, useId, useRef } from 'react';
 
 export type TabItem<T extends string> = { value: T; label: ReactNode };
 
-export function Tabs<T extends string>({ label, items, value, onChange, children, variant = 'line' }: {
-  label: string; items: TabItem<T>[]; value: T; onChange: (value: T) => void; children?: ReactNode; variant?: 'line' | 'segmented';
+export function Tabs<T extends string>({ label, items, value, onChange, children, variant = 'line', block }: {
+  label: string; items: TabItem<T>[]; value: T; onChange: (value: T) => void; children?: ReactNode; variant?: 'line' | 'segmented'; block?: boolean;
 }) {
   const base = useId();
   const list = useRef<HTMLDivElement>(null);
@@ -23,7 +23,7 @@ export function Tabs<T extends string>({ label, items, value, onChange, children
 
   return (
     <div className="stack">
-      <div ref={list} role="tablist" aria-label={label} className={variant === 'segmented' ? 'segmented' : 'tabs'} onKeyDown={onKey}>
+      <div ref={list} role="tablist" aria-label={label} className={variant === 'segmented' ? `segmented ${block ? 'segmented-block' : ''}`.trim() : 'tabs'} onKeyDown={onKey}>
         {items.map((item) => (
           <button
             key={item.value}
