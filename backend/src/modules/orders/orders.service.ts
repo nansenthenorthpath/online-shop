@@ -41,7 +41,13 @@ const details = {
     orderBy: { createdAt: 'asc' },
   },
   refunds: {
-    select: { status: true, amount: true, reason: true, createdAt: true },
+    select: {
+      id: true,
+      status: true,
+      amount: true,
+      reason: true,
+      createdAt: true,
+    },
     orderBy: { createdAt: 'asc' },
   },
 } satisfies Prisma.OrderSelect;

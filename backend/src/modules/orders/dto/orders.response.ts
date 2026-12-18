@@ -41,6 +41,7 @@ export class OrderPaymentResponse {
 }
 
 export class OrderRefundResponse {
+  id: string;
   status: 'PENDING' | 'SUCCEEDED' | 'FAILED';
   amount: number;
   reason: string;

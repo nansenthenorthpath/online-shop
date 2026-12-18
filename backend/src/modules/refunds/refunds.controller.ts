@@ -45,6 +45,14 @@ export class RefundsController {
   ) {
     return this.refunds.create(orderId, dto, key);
   }
+
+  @Post(':refundId/retry')
+  retry(
+    @Param('id', ParseUUIDPipe) orderId: string,
+    @Param('refundId', ParseUUIDPipe) refundId: string,
+  ) {
+    return this.refunds.retry(orderId, refundId);
+  }
 }
 
 export type RefundsContract = Assert<

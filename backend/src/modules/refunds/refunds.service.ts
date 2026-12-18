@@ -98,6 +98,72 @@ export class RefundsService {
     });
   }
 
+  async retry(orderId: string, failedId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const order = await lockOrder(tx, orderId);
+      const failed = await tx.refund.findFirst({
+        where: { id: failedId, orderId },
+      });
+      if (!order || !failed) throw new NotFoundException('Refund not found');
+      if (failed.status !== 'FAILED') {
+        throw new ConflictException({
+          code: 'REFUND_NOT_FAILED',
+          message: 'Only a failed refund can be retried',
+        });
+      }
+
+      const idempotencyKey = `retry:${failed.id}`;
+      const previous = await tx.refund.findUnique({
+        where: { idempotencyKey },
+      });
+      if (previous?.status === 'FAILED') {
+        throw new ConflictException({
+          code: 'REFUND_ALREADY_RETRIED',
+          message: 'This refund was already retried, retry the newer one',
+          details: { refundId: previous.id },
+        });
+      }
+      if (previous) return previous;
+
+      const counted = failed.paymentId === null;
+      const refundedAmount = order.refundedAmount + failed.amount;
+      if (counted && refundedAmount > order.total) {
+        throw new ConflictException({
+          code: 'REFUND_EXCEEDS_PAID',
+          message: 'Refunds cannot exceed the paid amount',
+          details: { available: order.total - order.refundedAmount },
+        });
+      }
+
+      const refund = await tx.refund.create({
+        data: {
+          orderId,
+          paymentId: failed.paymentId,
+          amount: failed.amount,
+          reason: failed.reason,
+          idempotencyKey,
+        },
+      });
+      if (counted) {
+        const full =
+          refundedAmount === order.total &&
+          ['PAID', 'SHIPPED', 'DELIVERED'].includes(order.status);
+        await tx.order.update({
+          where: { id: orderId },
+          data: {
+            refundedAmount,
+            ...(full && {
+              status: 'REFUNDED',
+              events: { create: { status: 'REFUNDED' } },
+            }),
+          },
+        });
+      }
+      await enqueueRefund(tx, refund.id);
+      return refund;
+    });
+  }
+
   async quote(orderId: string, items: RefundItemDto[]) {
     return this.prisma.$transaction(
       async (tx) => {

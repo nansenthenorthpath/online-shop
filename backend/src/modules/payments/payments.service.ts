@@ -3,6 +3,7 @@ import {
   ConflictException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { Payment, Prisma } from '@prisma/client';
@@ -24,6 +25,8 @@ type Order = NonNullable<Awaited<ReturnType<typeof lockOrder>>>;
 
 @Injectable()
 export class PaymentsService {
+  private readonly logger = new Logger(PaymentsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     @Inject(PAYMENT_GATEWAY) private readonly gateway: PaymentGateway,
@@ -53,7 +56,10 @@ export class PaymentsService {
         amount: payment.amount,
         idempotencyKey: payment.id,
       });
-    } catch {
+    } catch (error) {
+      this.logger.warn(
+        `Payment provider refused order ${orderId}: ${String(error)}`,
+      );
       throw new BadGatewayException({
         code: 'PAYMENT_PROVIDER_UNAVAILABLE',
         message: 'The payment service is unavailable, try again',

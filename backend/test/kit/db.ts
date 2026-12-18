@@ -158,6 +158,25 @@ export const db = {
     );
     return rows.map((row) => row.body);
   },
+  async forceStatus(orderId: string, status: string) {
+    try {
+      await pool.query(`update orders set status = $2 where id = $1`, [
+        orderId,
+        status,
+      ]);
+      return 'updated';
+    } catch (error) {
+      return (error as { code?: string }).code;
+    }
+  },
+  async age(table: string, column: string, days: number) {
+    await pool.query(
+      `update ${table} set ${column} = now() - make_interval(days => $1)`,
+      [days],
+    );
+  },
+  count: async (table: string, where = 'true') =>
+    Number(await scalar(`select count(*) as v from ${table} where ${where}`)),
   usersCount: async () =>
     Number(await scalar(`select count(*) as v from users`)),
   webhookLogCount: async () =>
