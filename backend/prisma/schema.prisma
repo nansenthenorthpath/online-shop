@@ -291,6 +291,7 @@ model ProcessedWebhookEvent {
   eventId     String   @id @map("event_id")
   processedAt DateTime @default(now()) @map("processed_at") @db.Timestamptz
 
+  @@index([processedAt])
   @@map("processed_webhook_events")
 }
 
@@ -301,6 +302,7 @@ model PaymentRequestLog {
   result    String
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
 
+  @@index([createdAt])
   @@map("payment_request_logs")
 }
 

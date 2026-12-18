@@ -1,11 +1,12 @@
 import { ProviderError } from '../payments/provider-error';
 
-export const MAX_ATTEMPTS = 34;
+export const MAX_ATTEMPTS = 58;
 export const LEASE_SECONDS = 120;
 const MAX_BACKOFF_SECONDS = 3600;
 
 export function backoffSeconds(attempt: number) {
-  return Math.min(2 ** (attempt - 1) * 10, MAX_BACKOFF_SECONDS);
+  const ceiling = Math.min(2 ** (attempt - 1) * 10, MAX_BACKOFF_SECONDS);
+  return Math.round(ceiling / 2 + (Math.random() * ceiling) / 2);
 }
 
 export function isPermanentFailure(error: unknown) {

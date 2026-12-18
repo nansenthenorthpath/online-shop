@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { mapLimit } from '../../shared/concurrency/map-limit';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -25,6 +26,8 @@ import { PaymentsService } from '../payments/payments.service';
 import { RefundsService } from '../refunds/refunds.service';
 import type { Jobs } from '../../infra/jobs/jobs';
 
+const CLEANUP_BATCH = 5000;
+const CLEANUP_MAX_ROUNDS = 20;
 const RECONCILE_BATCH = 100;
 const RECONCILE_PARALLEL = 8;
 const YOUNG_RECHECK_SECONDS = 30;
@@ -111,6 +114,30 @@ export class JobsService implements Jobs {
         this.logger.warn(`Reconciling ${id} failed: ${String(error)}`);
       }
     });
+  }
+
+  async cleanup() {
+    const rules = [
+      Prisma.sql`DELETE FROM webhook_events WHERE id IN (
+        SELECT id FROM webhook_events
+        WHERE received_at < now() - interval '90 days' LIMIT ${CLEANUP_BATCH})`,
+      Prisma.sql`DELETE FROM payment_request_logs WHERE id IN (
+        SELECT id FROM payment_request_logs
+        WHERE created_at < now() - interval '90 days' LIMIT ${CLEANUP_BATCH})`,
+      Prisma.sql`DELETE FROM processed_webhook_events WHERE event_id IN (
+        SELECT event_id FROM processed_webhook_events
+        WHERE processed_at < now() - interval '30 days' LIMIT ${CLEANUP_BATCH})`,
+      Prisma.sql`DELETE FROM outbox_messages WHERE id IN (
+        SELECT id FROM outbox_messages
+        WHERE status = 'DONE' AND created_at < now() - interval '30 days'
+        LIMIT ${CLEANUP_BATCH})`,
+    ];
+    for (const rule of rules) {
+      for (let round = 0; round < CLEANUP_MAX_ROUNDS; round++) {
+        const deleted = await this.prisma.$executeRaw(rule);
+        if (deleted < CLEANUP_BATCH) break;
+      }
+    }
   }
 
   drain() {

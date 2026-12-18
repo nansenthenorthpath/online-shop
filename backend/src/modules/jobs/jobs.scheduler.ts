@@ -13,6 +13,7 @@ const schedules = {
   outbox: 5_000,
   expire: 30_000,
   reconcile: 60_000,
+  cleanup: 6 * 60 * 60_000,
 };
 
 @Injectable()
@@ -42,6 +43,7 @@ export class JobsScheduler implements OnApplicationBootstrap, OnModuleDestroy {
       outbox: () => this.jobs.relay(),
       expire: () => this.jobs.expireOrders(),
       reconcile: () => this.jobs.reconcilePayments(),
+      cleanup: () => this.jobs.cleanup(),
     };
     this.worker = new Worker(QUEUE, (job) => handlers[job.name](), {
       connection: { url, maxRetriesPerRequest: null },

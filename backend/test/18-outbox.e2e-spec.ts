@@ -1,3 +1,4 @@
+import { MAX_ATTEMPTS } from '../src/infra/outbox/delivery-policy';
 import { ProviderError } from '../src/infra/payments/provider-error';
 import { Ctx, startApp } from './kit/app';
 
@@ -39,6 +40,23 @@ describe('18 outbox', () => {
       await run;
 
       expect(open).toBe(0);
+    });
+
+    it('delivers every email once when three workers run at the same time', async () => {
+      const variantId = await t.api.createVariant(20);
+      const orders = [orderId];
+      for (let i = 0; i < 7; i++)
+        orders.push(await t.api.placeOrder(variantId));
+      t.mailer.send = async (mail) => {
+        await sleep(50);
+        t.mailer.sent.push(mail);
+      };
+
+      await Promise.all([t.jobs.drain(), t.jobs.drain(), t.jobs.drain()]);
+
+      for (const id of orders)
+        expect(t.mailer.count('ORDER_CREATED', id)).toBe(1);
+      expect(await t.db.count('outbox_messages', "status <> 'DONE'")).toBe(0);
     });
 
     it('does not send an email again within its lease after a timeout', async () => {
@@ -101,7 +119,7 @@ describe('18 outbox', () => {
 
     it('stops after the last allowed attempt', async () => {
       t.mailer.send = () => Promise.reject(new Error('connection refused'));
-      await t.db.setOutboxAttempts(33);
+      await t.db.setOutboxAttempts(MAX_ATTEMPTS - 1);
 
       await t.jobs.drain();
 
@@ -168,7 +186,7 @@ describe('18 outbox', () => {
       t.gateway.createRefund = () =>
         Promise.reject(new ProviderError(503, 'unavailable'));
       await refund();
-      await t.db.setOutboxAttempts(33);
+      await t.db.setOutboxAttempts(MAX_ATTEMPTS - 1);
 
       await t.jobs.drain();
 
